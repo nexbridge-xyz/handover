@@ -1,6 +1,6 @@
 # Builds a release of the vendor's software, seals its source, and gives it to
-# the custodians. The vendor's own workflow calls this one: see "For vendors" in
-# the README.
+# the custodians. The vendor's own workflow calls this one, as
+# example-release.yml does.
 #
 # An agreement names this file at one commit, and the custodians confirm only
 # deposits that GitHub says were made by it. The vendor chooses the input, so
