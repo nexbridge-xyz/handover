@@ -1,81 +1,94 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import test from "node:test";
 
+import { randomBytes } from "../src/bytes";
 import {
   encryptionKeypair,
-  generateEncryptionKeypair,
   lockArchive,
-  openShare,
-  sealShare,
+  open,
+  seal,
+  SHARE_BYTES,
   unlockArchive,
-  type ShareContext,
+  type SealContext,
 } from "../src/envelope";
 
-const SOURCE = new TextEncoder().encode("fn main() {}");
-
-const CONTEXT: ShareContext = {
+const SOURCE = new TextEncoder().encode("export const answer = 42;\n");
+const CONTEXT: SealContext = {
   networkPassphrase: "Test SDF Network ; September 2015",
   contractId: "CONTRACT",
   agreement: 1,
-  deposit: 1,
-  custodian: "CUSTODIAN",
+  archive: "ab".repeat(32),
+  holder: "CUSTODIAN",
   reader: "CUSTODIAN",
 };
+const newKeypair = () => encryptionKeypair(randomBytes(32));
 
-test("any two of three shares open the archive", async () => {
-  const { archive, shares } = await lockArchive(SOURCE, 3, 2);
-  for (const pair of [[0, 1], [0, 2], [1, 2]]) {
-    const opened = await unlockArchive(archive, pair.map((i) => shares[i]!));
-    assert.deepEqual(opened, SOURCE);
+test("any two of three shares open the archive with the customer's part", async () => {
+  const { archive, shares, customerPart } = await lockArchive(SOURCE, 3, 2);
+  const [a, b, c] = shares as [Uint8Array, Uint8Array, Uint8Array];
+  for (const pair of [[a, b], [a, c], [b, c], [a, b, c]]) {
+    assert.deepEqual(await unlockArchive(archive, pair, customerPart), new Uint8Array(SOURCE));
   }
 });
 
-test("one share, a wrong share or a changed archive opens nothing", async () => {
-  const { archive, shares } = await lockArchive(SOURCE, 3, 2);
-  const other = await lockArchive(SOURCE, 3, 2);
-  await assert.rejects(unlockArchive(archive, [shares[0]!]));
-  await assert.rejects(unlockArchive(archive, [shares[0]!, other.shares[1]!]));
-  archive[20]! ^= 1;
-  await assert.rejects(unlockArchive(archive, shares));
+test("neither side opens the archive without the other", async () => {
+  const { archive, shares, customerPart } = await lockArchive(SOURCE, 3, 2);
+  const refused = /do not open this archive/;
+  // All custodians together, without the customer.
+  await assert.rejects(unlockArchive(archive, shares, new Uint8Array(32)), refused);
+  await assert.rejects(unlockArchive(archive, shares, new Uint8Array()), refused);
+  // The customer with too few custodians.
+  await assert.rejects(unlockArchive(archive, shares.slice(0, 1), customerPart), refused);
+  await assert.rejects(unlockArchive(archive, [shares[0]!, shares[0]!], customerPart), refused);
+  await assert.rejects(unlockArchive(archive, [], customerPart), refused);
 });
 
-test("a sealed share opens only with its reader's key", async () => {
-  const reader = generateEncryptionKeypair();
-  const share = crypto.getRandomValues(new Uint8Array(33));
-  const sealed = await sealShare(share, reader.publicKey, CONTEXT);
-  assert.equal(sealed.length, 1_169);
-  assert.deepEqual(await openShare(sealed, reader.secretKey, CONTEXT), share);
-  await assert.rejects(openShare(sealed, generateEncryptionKeypair().secretKey, CONTEXT));
+test("a changed archive does not open", async () => {
+  const { archive, shares, customerPart } = await lockArchive(SOURCE, 2, 2);
+  for (const position of [0, 20, archive.length - 1]) {
+    const changed = Uint8Array.from(archive);
+    changed[position]! ^= 1;
+    await assert.rejects(unlockArchive(changed, shares, customerPart), /do not open/);
+  }
 });
 
-test("a sealed share opens only in its own place", async () => {
-  const reader = generateEncryptionKeypair();
-  const sealed = await sealShare(new Uint8Array(33), reader.publicKey, CONTEXT);
-  const elsewhere: Partial<ShareContext>[] = [
+test("every archive has its own key", async () => {
+  const first = await lockArchive(SOURCE, 2, 2);
+  const second = await lockArchive(SOURCE, 2, 2);
+  assert.notDeepEqual(first.archive, second.archive);
+  await assert.rejects(unlockArchive(first.archive, second.shares, second.customerPart));
+});
+
+test("a sealed message opens only for its reader and in its context", async () => {
+  const reader = newKeypair();
+  const message = randomBytes(SHARE_BYTES + 32);
+  const sealed = await seal(message, reader.publicKey, CONTEXT);
+  assert.equal(sealed.length, 1_201);
+  assert.deepEqual(await open(sealed, reader.secretKey, CONTEXT), message);
+
+  const refused = /not sealed to this key/;
+  await assert.rejects(open(sealed, newKeypair().secretKey, CONTEXT), refused);
+  const elsewhere: Partial<SealContext>[] = [
     { networkPassphrase: "Public Global Stellar Network ; September 2015" },
     { contractId: "OTHER" },
     { agreement: 2 },
-    { deposit: 2 },
-    { custodian: "OTHER" },
-    { reader: "CUSTOMER" },
+    { archive: "cd".repeat(32) },
+    { holder: "OTHER" },
+    { reader: "OTHER" },
   ];
   for (const change of elsewhere) {
-    await assert.rejects(openShare(sealed, reader.secretKey, { ...CONTEXT, ...change }));
+    await assert.rejects(open(sealed, reader.secretKey, { ...CONTEXT, ...change }), refused);
   }
 });
 
-test("either half of the sealed key being changed stops the share from opening", async () => {
-  const reader = generateEncryptionKeypair();
-  const sealed = await sealShare(new Uint8Array(33), reader.publicKey, CONTEXT);
-  for (const position of [0 /* ML-KEM-768 */, 1_100 /* X25519 */]) {
+test("a changed sealed message does not open", async () => {
+  const reader = newKeypair();
+  const sealed = await seal(randomBytes(64), reader.publicKey, CONTEXT);
+  // In the ML-KEM ciphertext, the X25519 key, the AES ciphertext and the tag.
+  for (const position of [0, 1_100, 1_130, sealed.length - 1]) {
     const changed = Uint8Array.from(sealed);
     changed[position]! ^= 1;
-    await assert.rejects(openShare(changed, reader.secretKey, CONTEXT));
+    await assert.rejects(open(changed, reader.secretKey, CONTEXT), /not sealed to this key/);
   }
-});
-
-test("a keypair is restored from its 32 secret bytes", () => {
-  const original = generateEncryptionKeypair();
-  assert.equal(original.secretKey.length, 32);
-  assert.deepEqual(encryptionKeypair(original.secretKey), original);
+  await assert.rejects(open(sealed.subarray(0, 100), reader.secretKey, CONTEXT));
 });

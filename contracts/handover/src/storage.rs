@@ -1,9 +1,9 @@
 //! Entries are extended to about 60 days whenever they are written with less
 //! than about 30 days left (at five seconds a ledger). Entries that run out are
 //! archived, not lost: the network restores them when they are next used.
-use soroban_sdk::{contracttype, Address, Bytes, Env};
+use soroban_sdk::{contracttype, Address, Env};
 
-use crate::types::{Agreement, Deposit, EncryptionKey};
+use crate::types::{Agreement, Deposit, Profile, Sealed};
 
 const TTL_THRESHOLD: u32 = 518_400;
 const TTL_EXTEND_TO: u32 = 1_036_800;
@@ -13,10 +13,12 @@ const TTL_EXTEND_TO: u32 = 1_036_800;
 enum DataKey {
     /// Number of the last agreement. Lives with the contract instance.
     AgreementCount,
-    EncryptionKey(Address),
+    Profile(Address),
     Agreement(u32),
+    /// Agreement, deposit.
     Deposit(u32, u32),
-    HandedShare(u32, Address),
+    /// Agreement, deposit, custodian.
+    HandedShare(u32, u32, Address),
 }
 
 macro_rules! persistent_entry {
@@ -33,12 +35,9 @@ macro_rules! persistent_entry {
     };
 }
 
-persistent_entry!(
-    encryption_key,
-    set_encryption_key,
-    EncryptionKey,
-    |owner: &Address| { DataKey::EncryptionKey(owner.clone()) }
-);
+persistent_entry!(profile, set_profile, Profile, |owner: &Address| {
+    DataKey::Profile(owner.clone())
+});
 persistent_entry!(agreement, set_agreement, Agreement, |id: u32| {
     DataKey::Agreement(id)
 });
@@ -48,8 +47,10 @@ persistent_entry!(deposit, set_deposit, Deposit, |id: u32, number: u32| {
 persistent_entry!(
     handed_share,
     set_handed_share,
-    Bytes,
-    |id: u32, custodian: &Address| { DataKey::HandedShare(id, custodian.clone()) }
+    Sealed,
+    |id: u32, number: u32, custodian: &Address| {
+        DataKey::HandedShare(id, number, custodian.clone())
+    }
 );
 
 pub fn next_agreement_id(env: &Env) -> u32 {

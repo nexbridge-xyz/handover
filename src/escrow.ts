@@ -1,37 +1,39 @@
-// What each party does, on top of the contract and the encryption.
+// The contract, used by one party.
 import { Buffer } from "buffer";
 
 import { Keypair } from "@stellar/stellar-sdk";
-import type { AssembledTransaction, Result } from "@stellar/stellar-sdk/contract";
-
 import {
-  lockArchive,
-  openShare,
-  sameBytes,
-  sealShare,
-  sha256,
-  unlockArchive,
-  type EncryptionKeypair,
-  type ShareContext,
-} from "./envelope";
-import { Client, Stage, type Agreement, type Deposit, type Terms } from "./generated/contract";
+  SentTransaction,
+  type AssembledTransaction,
+  type Result,
+} from "@stellar/stellar-sdk/contract";
+
+import type { AgreementPlace } from "./envelope";
+import type { SealedRelease } from "./evidence";
+import {
+  Client,
+  Stage,
+  type Agreement,
+  type Deposit,
+  type Profile,
+  type Sealed,
+  type Terms,
+} from "./generated/contract";
+import type { Identity } from "./identity";
 import type { Network } from "./networks";
 
-export { Stage, type Agreement, type Deposit, type Terms };
+export { Stage, type Agreement, type Deposit, type Profile, type Sealed, type Terms };
+
+/** The contract refused a call and gave its reason. */
+export class ContractRefusal extends Error {}
 
 export interface Sent<T> {
+  /** The transaction's hash. */
   hash: string;
   result: T;
 }
 
-export interface AgreementStatus {
-  stage: Stage;
-  agreement: Agreement;
-  /** The last deposit that enough custodians confirmed. */
-  protectedDeposit?: Deposit;
-}
-
-/** The contract, used by one party. Without a signer it can only read. */
+/** Without a signer it can only read. */
 export class Escrow {
   readonly client: Client;
 
@@ -54,140 +56,94 @@ export class Escrow {
     return this.signer.publicKey();
   }
 
-  // --- Everyone ---
-
-  /** Returns the transaction hash. */
-  async publishKey(publicKey: Uint8Array): Promise<string> {
-    const call = this.client.publish_key({ owner: this.address, key: Buffer.from(publicKey) });
-    return (await send(await call)).hash;
+  place(agreement: number): AgreementPlace {
+    const { network, contractId } = this;
+    return { networkPassphrase: network.passphrase, contractId, agreement };
   }
 
-  async status(id: number): Promise<AgreementStatus> {
-    const agreement = await this.agreement(id);
-    const [{ result: stage }, protectedDeposit] = await Promise.all([
-      this.client.stage({ id }),
-      agreement.protected ? this.deposited(id, agreement.protected) : undefined,
-    ]);
-    return { stage: stage!, agreement, protectedDeposit };
+  // --- Everyone ---
+
+  /**
+   * Publishes this party's keys, or the keys of the next revision if it has
+   * published some before. `identity` must have keys for that revision.
+   */
+  async publishProfile(identity: Identity, service = ""): Promise<Sent<void>> {
+    const owner = this.address;
+    const current = await this.findProfile(owner);
+    if (!current) {
+      const profile = identity.profile(1, service);
+      return sendChecked(() => this.client.publish_profile({ owner, profile }));
+    }
+    const { contractId } = this;
+    const place = { networkPassphrase: this.network.passphrase, contractId, owner };
+    const profile = identity.profile(current.revision + 1, service);
+    const signature = identity.signProfile(place, profile);
+    return sendChecked(() => this.client.replace_profile({ owner, profile, signature }));
   }
 
   // --- Customer ---
 
-  async open(terms: Terms, funds: bigint): Promise<Sent<number>> {
+  open(terms: Terms, funds: bigint): Promise<Sent<number>> {
+    if (!/^[^/@]+\/[^/@]+\/\.github\/workflows\/[^/@]+@[0-9a-f]{40}$/.test(terms.origin.workflow)) {
+      throw new Error("The workflow must be pinned to a commit: owner/repository/.github/workflows/file@commit");
+    }
     return sendChecked(() => this.client.open({ terms, funds }));
   }
 
-  async fund(id: number, amount: bigint): Promise<Sent<void>> {
+  fund(id: number, amount: bigint): Promise<Sent<void>> {
     return sendChecked(() => this.client.fund({ from: this.address, id, amount }));
   }
 
-  async withdraw(id: number): Promise<Sent<bigint>> {
+  withdraw(id: number): Promise<Sent<bigint>> {
     return sendChecked(() => this.client.withdraw({ id }));
   }
 
-  async close(id: number): Promise<Sent<void>> {
+  close(id: number): Promise<Sent<void>> {
     return sendChecked(() => this.client.close({ id }));
   }
 
-  async requestRelease(id: number): Promise<Sent<void>> {
-    return sendChecked(() => this.client.request_release({ id }));
+  requestRelease(id: number, number: number): Promise<Sent<void>> {
+    return sendChecked(() => this.client.request_release({ id, number }));
   }
 
-  /** Opens the archive with the shares that custodians have passed on so far. */
-  async recover(id: number, archive: Uint8Array, key: EncryptionKeypair): Promise<Uint8Array> {
-    const { agreement, protectedDeposit: deposit } = await this.status(id);
-    if (!deposit) throw new Error("No deposit is protected");
-    await checkHash(archive, deposit.release.archive_hash);
-    const { threshold, custodians, customer } = agreement.terms;
-    if (agreement.handed_over.length < threshold) {
-      throw new Error(`${agreement.handed_over.length} of ${threshold} shares have arrived`);
-    }
-    const shares: Uint8Array[] = [];
-    for (const custodian of agreement.handed_over) {
-      const { result: sealed } = await this.client.handed_share({ id, custodian });
-      const context = this.context(id, agreement.protected, custodian, customer);
-      const commitment = deposit.shares[custodians.indexOf(custodian)]!.commitment;
-      // A custodian that sent something else must not spoil the others' shares.
-      const share = await openShare(sealed!, key.secretKey, context).catch(() => undefined);
-      if (share && sameBytes(commitment, await sha256(share))) shares.push(share);
-    }
-    if (shares.length < threshold) {
-      throw new Error(`Only ${shares.length} of the shares that arrived are valid`);
-    }
-    return unlockArchive(archive, shares);
+  requestVersion(id: number, number: number): Promise<Sent<void>> {
+    return sendChecked(() => this.client.request_version({ id, number }));
   }
 
   // --- Vendor ---
 
-  /**
-   * Encrypts a release, deposits its shares and returns the encrypted archive.
-   * `store` must keep the archive where the parties can fetch it, and returns
-   * that place. It runs before the deposit is made.
-   */
-  async deposit(
-    id: number,
-    version: string,
-    content: Uint8Array,
-    store: (archive: Uint8Array, hash: string) => Promise<string>,
-  ): Promise<Sent<void> & { number: number; archive: Uint8Array }> {
-    const { terms, deposits } = await this.agreement(id);
-    const number = deposits + 1;
-    const { archive, shares } = await lockArchive(content, terms.custodians.length, terms.threshold);
-    const sealedShares = await Promise.all(
-      terms.custodians.map(async (custodian, i) => {
-        const readerKey = await this.encryptionKey(custodian);
-        const context = this.context(id, number, custodian, custodian);
-        return {
-          key_id: Buffer.from(await sha256(readerKey)),
-          commitment: Buffer.from(await sha256(shares[i]!)),
-          sealed: Buffer.from(await sealShare(shares[i]!, readerKey, context)),
-        };
-      }),
-    );
-    const archiveHash = Buffer.from(await sha256(archive));
-    const release = {
-      version,
-      archive_hash: archiveHash,
-      archive_uri: await store(archive, archiveHash.toString("hex")),
-    };
-    const call = () => this.client.deposit({ id, number, release, shares: sealedShares });
-    return { ...(await sendChecked(call)), number, archive };
+  accept(id: number, terms: Terms): Promise<Sent<void>> {
+    return sendChecked(() => this.client.accept({ id, terms }));
   }
 
-  async checkIn(id: number): Promise<Sent<void>> {
+  checkIn(id: number): Promise<Sent<void>> {
     return sendChecked(() => this.client.check_in({ id }));
+  }
+
+  // --- Vendor or custodian ---
+
+  /** Returns the number of the deposit. */
+  deposit(id: number, sealed: SealedRelease): Promise<Sent<number>> {
+    const from = this.address;
+    return sendChecked(() => this.client.deposit({ from, id, ...sealed }));
   }
 
   // --- Custodian ---
 
-  /** Checks this custodian's share and the archive, then confirms on chain. */
-  async confirm(id: number, archive: Uint8Array, key: EncryptionKeypair): Promise<Sent<void>> {
-    const { deposits: number, terms } = await this.agreement(id);
-    const deposit = await this.deposited(id, number);
-    await checkHash(archive, deposit.release.archive_hash);
-    await this.openOwnShare(id, number, terms, deposit, key);
-    return sendChecked(() => this.client.confirm({ custodian: this.address, id, number }));
+  confirm(id: number, number: number): Promise<Sent<void>> {
+    const custodian = this.address;
+    return sendChecked(() => this.client.confirm({ custodian, id, number }));
   }
 
-  /** Seals this custodian's share to the customer and passes it on. */
-  async handOver(id: number, key: EncryptionKeypair): Promise<Sent<void>> {
-    const { stage, agreement, protectedDeposit: deposit } = await this.status(id);
-    // Ask first: the share must not leave this machine before the release opens.
-    if (stage !== Stage.Released || !deposit) throw new Error("The release is not open");
-    const { terms, protected: number } = agreement;
-    const share = await this.openOwnShare(id, number, terms, deposit, key);
-    const customerKey = await this.encryptionKey(terms.customer);
-    const context = this.context(id, number, this.address, terms.customer);
-    const key_id = Buffer.from(await sha256(customerKey));
-    const sealed = Buffer.from(await sealShare(share, customerKey, context));
+  handOver(id: number, number: number, sealed: Sealed): Promise<Sent<void>> {
     const custodian = this.address;
-    return sendChecked(() => this.client.hand_over({ custodian, id, key_id, sealed }));
+    return sendChecked(() => this.client.hand_over({ custodian, id, number, sealed }));
   }
 
   // --- Arbiter ---
 
-  async orderRelease(id: number): Promise<Sent<void>> {
-    return sendChecked(() => this.client.order_release({ id }));
+  orderRelease(id: number, number: number): Promise<Sent<void>> {
+    return sendChecked(() => this.client.order_release({ id, number }));
   }
 
   // --- Reading ---
@@ -198,88 +154,67 @@ export class Escrow {
     return result;
   }
 
+  async stage(id: number): Promise<Stage> {
+    const { result } = await this.client.stage({ id });
+    if (result === undefined) throw new Error(`There is no agreement ${id}`);
+    return result;
+  }
+
   async deposited(id: number, number: number): Promise<Deposit> {
     const { result } = await this.client.get_deposit({ id, number });
     if (!result) throw new Error(`Agreement ${id} has no deposit ${number}`);
     return result;
   }
 
-  private async encryptionKey(owner: string): Promise<Uint8Array> {
-    const { result } = await this.client.encryption_key({ owner });
-    if (!result) throw new Error(`${owner} has not published an encryption key`);
-    return result;
+  async handedShare(id: number, number: number, custodian: string): Promise<Sealed | undefined> {
+    return (await this.client.handed_share({ id, number, custodian })).result ?? undefined;
   }
 
-  private async openOwnShare(
-    id: number,
-    number: number,
-    terms: Terms,
-    deposit: Deposit,
-    key: EncryptionKeypair,
-  ): Promise<Uint8Array> {
-    const own = deposit.shares[terms.custodians.indexOf(this.address)];
-    if (!own) throw new Error(`${this.address} is not a custodian of agreement ${id}`);
-    const context = this.context(id, number, this.address, this.address);
-    const share = await openShare(own.sealed, key.secretKey, context);
-    if (!sameBytes(own.commitment, await sha256(share))) {
-      throw new Error("The share does not match its commitment");
-    }
-    return share;
+  async profile(owner: string): Promise<Profile> {
+    const profile = await this.findProfile(owner);
+    if (!profile) throw new Error(`${owner} has not published its keys`);
+    return profile;
   }
 
-  private context(
-    agreement: number,
-    deposit: number,
-    custodian: string,
-    reader: string,
-  ): ShareContext {
-    return {
-      networkPassphrase: this.network.passphrase,
-      contractId: this.contractId,
-      agreement,
-      deposit,
-      custodian,
-      reader,
-    };
+  /** Addresses of the services that these custodians run. */
+  async services(custodians: string[]): Promise<string[]> {
+    const profiles = await Promise.all(custodians.map((custodian) => this.profile(custodian)));
+    return profiles.map(({ service }) => service).filter((service) => service !== "");
+  }
+
+  async findProfile(owner: string): Promise<Profile | undefined> {
+    return (await this.client.profile({ owner })).result ?? undefined;
   }
 }
 
-async function checkHash(archive: Uint8Array, expected: Uint8Array): Promise<void> {
-  if (!sameBytes(expected, await sha256(archive))) {
-    throw new Error("This archive is not the one that was deposited");
-  }
-}
-
-/** A transaction that the network ran and that failed. It changed nothing. */
-class FailedTransaction extends Error {
-  constructor(hash: string) {
-    super(`Transaction ${hash} failed. The agreement may have changed just before it. Try again.`);
-  }
-}
-
-async function send<T>(assembled: AssembledTransaction<T>): Promise<Sent<T>> {
-  const sent = await assembled.signAndSend();
-  const { hash } = sent.sendTransactionResponse!;
-  if (sent.getTransactionResponse?.status !== "SUCCESS") throw new FailedTransaction(hash);
-  return { hash, result: sent.result };
+/** Whether enough custodians have confirmed a deposit. */
+export function isProtected(deposit: Deposit, terms: Terms): boolean {
+  return deposit.confirmed.length >= terms.threshold;
 }
 
 /**
- * Sends a call, or throws the contract's reason for refusing it. When two
- * custodians act in the same ledger, the second transaction can fail because it
- * was prepared for the state before the first. It is then prepared once more.
+ * Sends a call, or throws the contract's reason for refusing it. Two things can
+ * go wrong after the contract has agreed: the network is too busy to take the
+ * transaction, or somebody else changed the agreement in the same ledger, so
+ * that the transaction fails. Neither changes anything, and the call is then
+ * prepared again for the new state.
  */
 async function sendChecked<T>(
   call: () => Promise<AssembledTransaction<Result<T>>>,
-  retry = true,
+  attempts = 4,
 ): Promise<Sent<T>> {
   const assembled = await call();
-  if (assembled.result.isErr()) throw new Error(assembled.result.unwrapErr().message);
+  if (assembled.result.isErr()) throw new ContractRefusal(assembled.result.unwrapErr().message);
   try {
-    const { hash, result } = await send(assembled);
-    return { hash, result: result.unwrap() };
+    const sent = await assembled.signAndSend();
+    const { hash } = sent.sendTransactionResponse!;
+    if (sent.getTransactionResponse?.status === "SUCCESS") {
+      return { hash, result: sent.result.unwrap() };
+    }
+    if (attempts === 1) throw new Error(`Transaction ${hash} failed`);
   } catch (error) {
-    if (retry && error instanceof FailedTransaction) return sendChecked(call, false);
-    throw error;
+    if (attempts === 1 || !(error instanceof SentTransaction.Errors.SendFailed)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
   }
+  return sendChecked(call, attempts - 1);
 }

@@ -1,0 +1,7 @@
+{
+  "number": "INV-0042",
+  "lines": [
+    { "name": "Hosting", "quantity": 12, "unitPrice": 9800 },
+    { "name": "Coffee beans", "quantity": 3, "unitPrice": 1450, "rate": "reduced" }
+  ]
+}

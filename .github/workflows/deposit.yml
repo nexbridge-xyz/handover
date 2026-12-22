@@ -1,0 +1,97 @@
+# Builds a release of the vendor's software, seals its source, and gives it to
+# the custodians. The vendor's own workflow calls this one: see "For vendors" in
+# the README.
+#
+# An agreement names this file at one commit, and the custodians confirm only
+# deposits that GitHub says were made by it. The vendor chooses the input, so
+# nothing here may let the vendor change what this workflow does:
+# - input reaches the shell only through environment variables,
+# - the vendor's commands run in containers that see only a copy of the source,
+# - there is no cache, because other workflows of the vendor could fill it.
+name: Deposit
+
+on:
+  workflow_call:
+    inputs:
+      agreement:
+        description: Number of the agreement
+        type: number
+        required: true
+      version:
+        description: Name of this release
+        type: string
+        default: ${{ github.ref_name }}
+      path:
+        description: Directory of the software in the repository
+        type: string
+        default: .
+      image:
+        description: Docker Official Image with its digest, such as node:22-alpine@sha256:...
+        type: string
+        required: true
+      prepare:
+        description: Shell command that fetches what the build needs, such as npm ci
+        type: string
+        default: ""
+      build:
+        description: Shell command that builds the software without a network
+        type: string
+        required: true
+      artifact:
+        description: Path of the file that the build makes and the customer runs
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write # to have GitHub sign the statement about the deposit
+
+jobs:
+  deposit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the vendor's source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          persist-credentials: false
+      - name: Get Handover at the commit of this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: handover
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+        working-directory: handover
+      - name: Build, seal and send
+        run: npm run deposit
+        working-directory: handover
+        env:
+          HANDOVER_AGREEMENT: ${{ inputs.agreement }}
+          HANDOVER_VERSION: ${{ inputs.version }}
+          HANDOVER_IMAGE: ${{ inputs.image }}
+          HANDOVER_PREPARE: ${{ inputs.prepare }}
+          HANDOVER_BUILD: ${{ inputs.build }}
+          HANDOVER_ARTIFACT: ${{ inputs.artifact }}
+          HANDOVER_SOURCE: ${{ github.workspace }}/source
+          HANDOVER_PATH: ${{ inputs.path }}
+          HANDOVER_OUTPUT: ${{ github.workspace }}/output
+          HANDOVER_WORKFLOW: ${{ job.workflow_ref }}
+      - name: Keep the software that was built
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: software
+          path: output/software
+      - name: Keep the sealed deposit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: handover-deposit
+          path: output/deposit
