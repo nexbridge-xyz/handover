@@ -1,6 +1,5 @@
 // `npm run verify`: checks what the README claims against testnet. It sends
 // nothing and needs no keys.
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { styleText } from "node:util";
@@ -47,9 +46,9 @@ const checks: Record<string, () => Promise<string>> = {
     const functions = await Promise.all([...new Set(transactions)].map(calledFunction));
     return functions.join(", ");
   },
-  async "GitHub built a deposit and signed for it"() {
-    if (!existsSync(file("docs/github-build.json"))) throw new Error("There is no record of one");
+  async "GitHub built the release of this run and signed for it"() {
     const proof: Proof = JSON.parse(await readFile(file("docs/github-build.json"), "utf8"));
+    if (proof.agreement !== evidence.agreement) throw new Error("The proof is for another run");
     const escrow = new Escrow(TESTNET, TESTNET.contractId);
     const { agreement, deposit, signatureChecked, statement } = await checkProof(escrow, proof);
     const { artifact, commit, recipe } = statement;

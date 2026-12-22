@@ -102,7 +102,9 @@ async function save(artifact: string, files: Record<string, string | Uint8Array>
 /** One custodian is enough: the others get everything from it. */
 async function sendToCustodians(bundle: Bundle, archive: Uint8Array): Promise<void> {
   const { terms } = await escrow.agreement(agreement);
-  const services = await escrow.services(terms.custodians);
+  // The demo's custodians have addresses that only work on the computer they run on.
+  const isPublic = (service: string) => service.startsWith("https://");
+  const services = (await escrow.services(terms.custodians)).filter(isPublic);
   let accepted = 0;
   for (const service of services) {
     try {
@@ -116,7 +118,7 @@ async function sendToCustodians(bundle: Bundle, archive: Uint8Array): Promise<vo
   if (accepted) return;
   const advice = `Give the artifact \`handover-deposit-${agreement}\` of this run to a custodian.`;
   if (services.length) throw new Error(`No custodian has the release. ${advice}`);
-  await report(`These custodians have no service. ${advice}`);
+  await report(`These custodians have no service on the internet. ${advice}`);
 }
 
 /** For text from a custodian, so that nobody takes it for ours. */

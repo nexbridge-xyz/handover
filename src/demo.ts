@@ -1,17 +1,22 @@
 // `npm run demo`: runs the scenario on testnet with throwaway keys.
-//   --docker   builds in a container without a network, like the workflow does
-//   --record   writes the steps to docs/evidence.json
+//   --docker                      builds in a container without a network
+//   --github <owner/repository>   has GitHub build and sign the release
+//   --record                      writes the steps and GitHub's proof to docs
 import { writeFile } from "node:fs/promises";
 import { parseArgs, styleText } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 
+import { Escrow } from "./escrow";
+import { GITHUB } from "./evidence";
 import { TESTNET } from "./networks";
 import { buildFromPack, buildRelease, inContainer, onThisComputer } from "./node/build";
 import { deployContract, isDeployed } from "./node/deploy";
+import { githubBuildServer } from "./node/github";
 import { startService } from "./node/service";
 import { runScenario, type Step } from "./scenario";
+import { standInBuildServer } from "./stand-in";
 import { HTTP } from "./transport";
 
 const EXAMPLE = fileURLToPath(new URL("../examples/billing-engine", import.meta.url));
@@ -29,17 +34,23 @@ const RELEASE = {
 };
 
 const { values: options } = parseArgs({
-  options: { docker: { type: "boolean" }, record: { type: "boolean" } },
+  options: {
+    docker: { type: "boolean" },
+    github: { type: "string" },
+    record: { type: "boolean" },
+  },
 });
+if (options.record && !options.github) throw new Error("--record needs --github");
 const runner = options.docker ? inContainer : () => onThisComputer;
 const steps: Step[] = [];
 
 function print(step: Step): void {
   steps.push(step);
-  const { actor, chapter, refusal, text, transaction } = step;
+  const { actor, chapter, log, refusal, text, transaction } = step;
   if (chapter) console.log(`\n${styleText("bold", chapter)}`);
   console.log(`  ${styleText("cyan", actor)} ${text}`);
   if (refusal) console.log(`    ${styleText("yellow", `Refused: ${refusal}`)}`);
+  if (log) console.log(`    ${styleText("dim", log)}`);
   if (transaction) {
     console.log(`    ${styleText("dim", `${TESTNET.explorerUrl}/tx/${transaction}`)}`);
   }
@@ -54,24 +65,36 @@ async function findContract(): Promise<string> {
   return deployContract(TESTNET, signer);
 }
 
-console.log(`Runs on testnet and takes two to three minutes. Every party is played by a new key.
-The custodians' services run on this computer, and this program signs the
-build's statement in GitHub's place. For a real build see the README.`);
-const contractId = await findContract();
-const { agreement } = await runScenario(TESTNET, contractId, {
+/** Writes a file that the web page and `npm run verify` read. */
+async function record(name: string, content: object): Promise<void> {
+  // The page has the source that the customer opens anyway.
+  const text = JSON.stringify(content, (key, value) => (key === "source" ? true : value), 2);
+  await writeFile(new URL(`../docs/${name}`, import.meta.url), `${text}\n`);
+  console.log(`Wrote docs/${name}`);
+}
+
+console.log(`Runs on testnet and takes two to three minutes. Every party is played by a new key,
+and the custodians' services run on this computer.`);
+if (!options.github) {
+  console.log("This program also builds and signs in GitHub's place. For a real build see the README.");
+}
+const contract = await findContract();
+const { agreement, proof } = await runScenario(TESTNET, contract, {
   transport: HTTP,
   serve: (custodian) => startService(custodian, { every: 3 }),
-  build: () => buildRelease(EXAMPLE, { ...RELEASE, runner }),
+  buildServer: options.github
+    ? await githubBuildServer(options.github)
+    : await standInBuildServer(new Escrow(TESTNET, contract), () =>
+        buildRelease(EXAMPLE, { ...RELEASE, runner }),
+      ),
   rebuild: (source) => buildFromPack(source, runner),
   report: print,
 });
-console.log(`\nAgreement ${agreement} of ${TESTNET.explorerUrl}/contract/${contractId}`);
+console.log(`\nAgreement ${agreement} of ${TESTNET.explorerUrl}/contract/${contract}`);
 
 if (options.record) {
   const recordedAt = new Date().toISOString();
-  const evidence = { network: TESTNET.name, recordedAt, contract: contractId, agreement, steps };
-  // The web page plays this file, and has the source that was opened anyway.
-  const text = JSON.stringify(evidence, (key, value) => (key === "source" ? true : value), 2);
-  await writeFile(new URL("../docs/evidence.json", import.meta.url), `${text}\n`);
-  console.log("Wrote docs/evidence.json");
+  await record("evidence.json", { network: TESTNET.name, recordedAt, contract, agreement, steps });
+  await record("github-build.json", proof);
+  await record("github-keys.json", { copiedAt: recordedAt, keys: await GITHUB.keys() });
 }

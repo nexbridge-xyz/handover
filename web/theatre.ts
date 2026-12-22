@@ -2,8 +2,11 @@
 // and a build without a container.
 import { bundle } from "../examples/billing-engine/bundle.mjs";
 import { type Custodian } from "../src/custodian";
+import { Escrow } from "../src/escrow";
+import { TESTNET } from "../src/networks";
 import type { Build } from "../src/release";
 import type { Step, Theatre } from "../src/scenario";
+import { standInBuildServer } from "../src/stand-in";
 import { DirectTransport } from "../src/transport";
 
 const ROOT = "../examples/billing-engine/";
@@ -59,12 +62,13 @@ function build(): Build {
   };
 }
 
-export function pageTheatre(report: (step: Step) => void): Theatre {
+export async function pageTheatre(report: (step: Step) => void): Promise<Theatre> {
   const transport = new DirectTransport();
+  const escrow = new Escrow(TESTNET, TESTNET.contractId);
   return {
     transport,
     report,
-    build: async () => build(),
+    buildServer: await standInBuildServer(escrow, async () => build()),
     rebuild: async (source) => buildFrom(unpack(source)),
     async serve(custodian: Custodian, name: string) {
       transport.custodians.set(name, custodian);

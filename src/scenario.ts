@@ -7,12 +7,13 @@ import { Custodian, describeDeed, type Deed } from "./custodian";
 import { Customer } from "./customer";
 import { SHARE_BYTES, unlockArchive } from "./envelope";
 import { Escrow, Stage, type Terms } from "./escrow";
+import type { Issuer } from "./evidence";
 import { MemoryStore } from "./files";
 import { Identity } from "./identity";
 import type { Network } from "./networks";
-import { checkProof } from "./proof";
+import { checkProof, type Proof } from "./proof";
 import { openWithHalves } from "./quantum";
-import { openKeyPart, sealRelease, type Build } from "./release";
+import { openKeyPart, sealRelease, type Bundle } from "./release";
 import { StandInIssuer } from "./stand-in";
 import type { Transport } from "./transport";
 
@@ -24,6 +25,8 @@ export interface Step {
   refusal?: string;
   /** Hash of the transaction, if there was one. */
   transaction?: string;
+  /** Page with the log of a build. */
+  log?: string;
   /** Title of the part of the story that starts here. */
   chapter?: string;
   /** What has changed for someone who watches. The web page draws it. */
@@ -40,21 +43,40 @@ export interface Scene {
   source?: Uint8Array;
 }
 
+/** Releases the vendor's software: GitHub, or a program that takes its place. */
+export interface BuildServer {
+  name: string;
+  /** Signs for the build. The custodians trust nobody else. */
+  issuer: Issuer;
+  /** The repository and the workflow that the agreement has to name. */
+  origin: Terms["origin"];
+  release(agreement: number): Promise<Delivery>;
+}
+
+export interface Delivery {
+  /** The file that the customer runs. */
+  software: Uint8Array;
+  bundle: Bundle;
+  archive: Uint8Array;
+  /** The page with the log of the build, if there is one. */
+  log?: string;
+}
+
 /** What a computer and a web page do differently. */
 export interface Theatre {
   transport: Transport;
   /** Makes a custodian reachable and has it look at the ledger every few seconds. */
   serve(custodian: Custodian, name: string): Promise<{ address: string; stop(): Promise<void> }>;
-  /** Builds the vendor's software and packs its source. */
-  build(): Promise<Build>;
+  buildServer: BuildServer;
   /** Builds the software from the packed source. */
   rebuild(source: Uint8Array): Promise<Uint8Array>;
   report(step: Step): void;
 }
 
 export interface Outcome {
-  contract: string;
   agreement: number;
+  /** What the customer gave the auditor. */
+  proof: Proof;
 }
 
 const XLM = 10_000_000n;
@@ -64,17 +86,15 @@ const CHECK_IN_EVERY = 20n;
 const ANSWER_PERIOD = 20n;
 const DAY = 86_400n;
 const NAMES = ["Custodian 1", "Custodian 2", "Custodian 3"] as const;
-/** Stands for the published workflow at the commit that the parties agreed on. */
-const WORKFLOW = `stand-in/handover/.github/workflows/deposit.yml@${"0".repeat(40)}`;
 
 export async function runScenario(
   network: Network,
   contractId: string,
   theatre: Theatre,
 ): Promise<Outcome> {
-  const { transport } = theatre;
+  const { buildServer, transport } = theatre;
+  const { issuer, origin } = buildServer;
   const server = new rpc.Server(network.rpcUrl);
-  const issuer = await StandInIssuer.create();
   const report = (actor: string, text: string, more: Partial<Step> = {}) =>
     theatre.report({ actor, text, ...more });
   const refused = async (
@@ -135,7 +155,7 @@ export async function runScenario(
       arbiter: arbiter.address,
       custodians: custodians.map(({ address }) => address),
       threshold: 2,
-      origin: { repository: 1n, workflow: WORKFLOW },
+      origin,
       token: Asset.native().contractId(network.passphrase),
       vendor_fee: VENDOR_FEE,
       custodian_fee: 5n * XLM,
@@ -153,24 +173,22 @@ export async function runScenario(
     report("Vendor", "accepts these exact terms", { transaction: accepted.hash });
 
     // --- The build server does its work, and the custodians theirs. ---
-    const build = await theatre.build();
-    const softwareHash = await sha256Hex(build.software);
-    report("Build server", "packs the source, then builds the software from that pack alone", {
+    const { software, bundle, archive, log } = await buildServer.release(id);
+    report(buildServer.name, "packs the source, then builds the software from that pack alone", {
       chapter: "A release",
+      log,
     });
-    const signForBuild = (audience: string) => issuer.sign(issuer.claims(terms.origin, audience));
-    const { bundle, archive } = await sealRelease(vendor.escrow, id, build, signForBuild);
     report(
-      "Build server",
+      buildServer.name,
       "encrypts the source, seals a part of the key to each custodian and one to the customer, " +
-        "and gets a signed statement of what it built",
+        "and signs a statement of what it built",
       { scene: { archive: toHex(archive.slice(0, 90)) } },
     );
     for (const { program, service } of custodians) {
       program.agreements.add(id);
       await transport.send(service.address, bundle, archive);
     }
-    report("Build server", "sends everything to the custodians. It has no wallet and no secrets");
+    report("Custodians", "get all of this. The build needed no wallet and no secrets");
     await deedsOf(["deposited", "confirmed"], 3);
     const { paid, transaction } = await findPayment(server, contractId, id);
     report("Contract", `has paid the vendor ${paid / XLM} XLM upon the second confirmation`, {
@@ -178,21 +196,22 @@ export async function runScenario(
     });
 
     // --- What the customer gets out of it every day. ---
-    const { number, statement } = (await reader.findDeposit(id, build.software))!;
+    const { number, statement } = (await reader.findDeposit(id, software))!;
     report(
       "Customer",
       `checks the program that it runs: its source is in deposit ${number}, ` +
         `built from commit ${statement.commit.slice(0, 7)}`,
       { chapter: "Can the customer rely on it?" },
     );
-    const audit = await checkProof(vendor.escrow, await reader.prove(id, number), issuer);
+    const proof = await reader.prove(id, number);
+    const audit = await checkProof(vendor.escrow, proof, issuer);
     report(
       "Auditor",
       `checks the customer's proof of this: ${audit.deposit.confirmed.length} custodians confirmed ` +
         `it, and ${audit.statement.contents.committed.files} files build the program. ` +
         "The auditor cannot read them",
     );
-    const changed = new TextDecoder().decode(build.software).replace("standard: 10", "standard: 12");
+    const changed = new TextDecoder().decode(software).replace("standard: 10", "standard: 12");
     if ((await reader.findDeposit(id, new TextEncoder().encode(changed))) !== undefined) {
       throw new Error("A changed program passed the check");
     }
@@ -200,7 +219,8 @@ export async function runScenario(
       refusal: "No deposit contains the source of this file",
     });
     const forger = await StandInIssuer.create();
-    const empty = { ...build, version: "1.1.0", source: new TextEncoder().encode("nothing") };
+    const source = new TextEncoder().encode("nothing");
+    const empty = { ...statement, version: "1.1.0", source, software };
     const forged = await sealRelease(vendor.escrow, id, empty, (audience) =>
       forger.sign(forger.claims(terms.origin, audience)),
     );
@@ -272,17 +292,15 @@ export async function runScenario(
       third.escrow.handOver(id, 1, randomBytes(SHARE_BYTES)),
     );
     await deedsOf(["handed over"], 2);
-    const source = await reader.recover(id);
+    const recovered = await reader.recover(id);
     report("Customer", "opens the source with its own part of the key and two shares", {
-      scene: { source },
+      scene: { source: recovered },
     });
-    const rebuilt = await theatre.rebuild(source);
-    if (!sameBytes(rebuilt, build.software)) throw new Error("The rebuilt software is different");
-    report(
-      "Customer",
-      `builds it and gets SHA-256 ${softwareHash.slice(0, 16)}…, the very program that it runs`,
-    );
-    return { contract: contractId, agreement: id };
+    const rebuilt = await theatre.rebuild(recovered);
+    if (!sameBytes(rebuilt, software)) throw new Error("The rebuilt software is different");
+    const hash = (await sha256Hex(rebuilt)).slice(0, 16);
+    report("Customer", `builds it and gets SHA-256 ${hash}…, the very program that it runs`);
+    return { agreement: id, proof };
   } finally {
     await Promise.all(custodians.map(({ service }) => service.stop()));
   }

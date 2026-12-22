@@ -1,9 +1,11 @@
-// Signs tokens in GitHub's place, for the tests and for the demo, which has to
-// run on any computer. Real custodians only trust GitHub: see `GITHUB` in
-// evidence.ts.
+// Takes GitHub's place in the tests and in the demo, which has to run on any
+// computer. Real custodians only trust GitHub: see `GITHUB` in evidence.ts.
 import { toBase64 } from "./bytes";
+import type { Escrow } from "./escrow";
 import type { Issuer } from "./evidence";
 import type { Origin } from "./generated/contract";
+import { sealRelease, type Build } from "./release";
+import type { BuildServer } from "./scenario";
 
 const ALGORITHM = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 const KEY_ID = "stand-in";
@@ -49,6 +51,27 @@ export class StandInIssuer implements Issuer {
     const signature = await crypto.subtle.sign(ALGORITHM, this.pair.privateKey, bytes);
     return `${signed}.${base64Url(new Uint8Array(signature))}`;
   }
+}
+
+/** Does here what `.github/workflows/deposit.yml` does at GitHub. */
+export async function standInBuildServer(
+  escrow: Escrow,
+  build: () => Promise<Build>,
+): Promise<BuildServer> {
+  const issuer = await StandInIssuer.create();
+  const workflow = `stand-in/handover/.github/workflows/deposit.yml@${"0".repeat(40)}`;
+  const origin = { repository: 1n, workflow };
+  const requestToken = (audience: string) => issuer.sign(issuer.claims(origin, audience));
+  return {
+    name: "Build server",
+    issuer,
+    origin,
+    async release(agreement) {
+      const built = await build();
+      const sealed = await sealRelease(escrow, agreement, built, requestToken);
+      return { software: built.software, ...sealed };
+    },
+  };
 }
 
 function base64Url(bytes: Uint8Array): string {

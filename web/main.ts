@@ -2,7 +2,6 @@ import { Buffer } from "buffer";
 
 import { GITHUB } from "../src/evidence";
 import { TESTNET } from "../src/networks";
-import type { Proof } from "../src/proof";
 import type { Scene, Step } from "../src/scenario";
 
 // The Stellar SDK's generated clients expect Node's Buffer.
@@ -80,7 +79,8 @@ function newLink(text: string, address: string): HTMLAnchorElement {
   return link;
 }
 
-function addStep({ actor, chapter, refusal, text, transaction }: Step, isFailure = false): void {
+function addStep(step: Step, isFailure = false): void {
+  const { actor, chapter, log, refusal, text, transaction } = step;
   if (chapter) {
     const heading = document.createElement("h3");
     heading.textContent = chapter;
@@ -97,6 +97,7 @@ function addStep({ actor, chapter, refusal, text, transaction }: Step, isFailure
     reason.textContent = `Refused: ${refusal.replace(/\.$/, "")}.`;
     item.append(reason);
   }
+  if (log) item.append(newLink("Log", log));
   if (transaction) item.append(newLink("Transaction", `${TESTNET.explorerUrl}/tx/${transaction}`));
   item.classList.toggle("failure", isFailure);
   element("log").lastElementChild!.append(item);
@@ -116,9 +117,12 @@ async function live(): Promise<number> {
     import("../src/scenario"),
     import("./theatre"),
   ]);
-  const { agreement } = await runScenario(TESTNET, TESTNET.contractId, pageTheatre(show));
-  return agreement;
+  const theatre = await pageTheatre(show);
+  return (await runScenario(TESTNET, TESTNET.contractId, theatre)).agreement;
 }
+
+const day = (time: string) =>
+  new Date(time).toLocaleDateString("en-GB", { dateStyle: "long" });
 
 /** Shows what `npm run demo -- --record` has recorded. */
 async function recording(): Promise<number> {
@@ -126,8 +130,9 @@ async function recording(): Promise<number> {
     import("../docs/evidence.json"),
     import("./theatre"),
   ]);
-  const day = new Date(record.recordedAt).toLocaleDateString("en-GB", { dateStyle: "long" });
-  element("origin").textContent = `Recorded on ${day}. The links lead to its transactions.`;
+  element("origin").textContent =
+    `Recorded on ${day(record.recordedAt)}. GitHub built and signed this release. ` +
+    "The links lead to its log and to the transactions.";
   for (const { scene, ...step } of record.steps as Step[]) {
     show({ ...step, scene: scene?.source ? { source: packExample() } : scene });
     const readingTime = 500 + 12 * step.text.length;
@@ -193,23 +198,21 @@ async function showRows(id: string, find: Promise<[string, string][]>): Promise<
 const lookUp = () =>
   showRows("status", describe(Number(element<HTMLInputElement>("agreement").value)));
 
-// The files that the customer of a real agreement and GitHub have published.
-const proofs = import.meta.glob<{ default: Proof }>("../docs/github-build.json");
-const keys = import.meta.glob<{ default: { on: string; keys: JsonWebKey[] } }>("../docs/github-keys.json");
-
+/** Checks what the customer of the recorded run gives to an auditor. */
 async function audit(): Promise<[string, string][]> {
   const [{ default: proof }, { default: copied }, { checkProof }, { Escrow }] = await Promise.all([
-    Object.values(proofs)[0]!(),
-    Object.values(keys)[0]!(),
+    import("../docs/github-build.json"),
+    import("../docs/github-keys.json"),
     import("../src/proof"),
     import("../src/escrow"),
   ]);
+  // Web pages may not read GitHub's keys from GitHub, so this one has a copy.
   const issuer = { url: GITHUB.url, keys: async () => copied.keys };
   const escrow = new Escrow(TESTNET, TESTNET.contractId);
   const { agreement, deposit, statement } = await checkProof(escrow, proof, issuer);
   const { artifact, commit, recipe, run } = statement;
   return [
-    ["Signature", `genuine, by the key that GitHub published on ${copied.on}`],
+    ["Signature", `genuine, by a key that GitHub published on ${day(copied.copiedAt)}`],
     ["Built by", agreement.terms.origin.workflow],
     ["Built with", `${recipe.build}, without a network, in ${recipe.image}`],
     ["From commit", commit],
@@ -225,5 +228,4 @@ element("lookup").addEventListener("submit", (event) => {
   event.preventDefault();
   void lookUp();
 });
-element("audit").hidden = Object.keys(proofs).length === 0;
 element("check-proof").addEventListener("click", () => void showRows("proof", audit()));
