@@ -385,6 +385,7 @@ try {
     await command.run(...args);
   }
 } catch (error) {
-  console.error((error as Error).message);
+  const { code, message, path } = error as NodeJS.ErrnoException;
+  console.error(code === "EEXIST" ? `${path} is there already, and is not overwritten` : message);
   process.exitCode = 1;
 }
