@@ -64,7 +64,7 @@ the encrypted source and the sealed shares.
 | Replaces parts of the key after the build | The statement covers all sealed parts | evidence: "key parts that were swapped after the build are refused" |
 | Commits the finished program and builds nothing | It must not exist before the build | build: "software that is there before the build proves nothing" |
 | Lets the build fetch what the customer will not have | The build has no network | build: "the container has no network and sees nothing else" |
-| Hides a part of its software in an image | Only images of Docker's and Microsoft's own, by digest | build: "only official images with a digest are used" |
+| Hides a part of its software in an image | Only official images, by digest: Docker's, and Microsoft's for .NET | build: "only official images with a digest are used" |
 | Keeps files out of the deposit with `.gitattributes` | The export ignores such rules | build: "nothing that was committed can be kept out of a deposit unseen" |
 | Swaps committed files while it fetches dependencies | The statement counts them among the prepared files | build: "the contents tell written code, binaries and prepared files apart" |
 | Lets a build server deposit on after the last person has left | A deposit is no check-in | `a_check_in_cancels_a_request_and_a_deposit_does_not` |
@@ -113,7 +113,8 @@ cargo install cargo-mutants && cargo mutants -d contracts/handover
 
 ## What nobody has checked yet
 
-- The workflow has run at GitHub for our own example only, which is in the same repository.
+- The whole workflow has run at GitHub for our own example only, which is in the same repository. For
+  [seven real programs](RECIPES.md), the run left out the ledger and GitHub's signature.
 - The custodians of these runs had no public address, so the job could not send them the deposit. The
   demo passed it on. The tests cover the sending, but only on one computer.
 - There was no audit of the contract or of the encryption.

@@ -34,7 +34,9 @@ and it has to act.
 - **Every release is built before it is locked away.** The vendor adds one job to its release
   pipeline. On GitHub's machine the job packs the source, builds the program from that pack alone
   without a network, encrypts the pack, and has GitHub sign a statement about all of it. No person
-  reads the source.
+  reads the source. The build has been tried with
+  [real programs in seven languages](docs/RECIPES.md), among them a core banking system with 1.4
+  million lines.
 - **The vendor is paid for the proof.** Custodians check GitHub's signature and their own share of the
   key. Once enough of them have confirmed on chain, the contract pays the vendor.
 - **It takes two keys to read the source**, as with a safe-deposit box. The customer holds one. The
@@ -233,9 +235,10 @@ jobs:
 ```
 
 [example-release.yml](.github/workflows/example-release.yml) does this for the example in this
-repository, and then ships the file as a release on GitHub. A vendor with several customers uses a
-matrix of agreement numbers. The vendor also has to run `check-in 12` from time to time, because a
-deposit does not count as one.
+repository, and then ships the file as a release on GitHub. [Recipes](docs/RECIPES.md) for Java, C#,
+Go, Python, TypeScript, Rust and C show what to write for `image`, `prepare`, `build` and `artifact`.
+A vendor with several customers uses a matrix of agreement numbers. The vendor also has to run
+`check-in 12` from time to time, because a deposit does not count as one.
 
 **A custodian** runs a service, behind a web server that adds https. The service checks and confirms
 deposits, keeps the encrypted files, and hands over its share when the contract has opened a release.

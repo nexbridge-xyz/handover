@@ -4,12 +4,23 @@ A vendor tells the [deposit workflow](../.github/workflows/deposit.yml) four thi
 work, what to fetch first, how to build without a network, and which file comes out. The recipes below
 do this for open-source programs in seven languages.
 
-[real-programs.yml](../.github/workflows/real-programs.yml) has tried them
-[on GitHub's machines](RUN). For each program it runs the workflow's own code, without the ledger: it
-packs the source, builds it from the pack alone, encrypts the pack, opens it with the customer's part
-and two shares, and builds it once more.
+[real-programs.yml](../.github/workflows/real-programs.yml) has tried all of them on
+[GitHub's machines](https://github.com/nexbridge-xyz/handover/actions/runs/51024173868). It runs the
+workflow's own code, but without GitHub's signature and the ledger: it packs the source, builds it from
+the pack alone, encrypts the pack, opens it with the customer's part and two shares, and builds it once
+more.
 
-TABLE
+| Program | In the commit | Fetched by `prepare` | Encrypted source | Built file | Time in the job | Time to rebuild | Same bytes again |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| fineract | 8,436 files, 1,427,351 lines | 16,686 files, 1,269.3 MB | 708.7 MB | 235 MB | 12.3 min | 4.6 min | yes |
+| btcpayserver | 2,156 files, 326,093 lines | 3,449 files, 520.6 MB | 302.7 MB | 112.3 MB | 2.0 min | 1.0 min | no |
+| ach | 731 files, 148,054 lines | 1,057 files, 17.3 MB | 11.7 MB | 18.5 MB | 0.7 min | 0.4 min | yes |
+| erpnext | 4,820 files, 4,495,807 lines | 37 files, 0.3 MB | 35.6 MB | 37.3 MB | 0.5 min | 0.1 min | yes |
+| handover | 85 files, 13,824 lines | 8,677 files, 190.3 MB | 63.7 MB | 1.4 MB | 0.5 min | 0.1 min | yes |
+| ripgrep | 230 files, 79,546 lines | 2,991 files, 54.1 MB | 10.6 MB | 31 MB | 1.0 min | 0.7 min | yes |
+| sqlite | 2,174 files, 1,149,428 lines | nothing | 13 MB | 7.1 MB | 1.3 min | 0.8 min | yes |
+
+Lines are those of all text files, so translations and test data count too.
 
 BTCPay Server gives the same bytes in all but one of its 1,211 files. That one lists when the other
 files were made. It is no problem if a program does not give the same bytes: GitHub's signature still

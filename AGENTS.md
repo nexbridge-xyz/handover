@@ -21,6 +21,7 @@ link to its transaction, and ends with exit code 0 and `Agreement N of https://s
 | `npm test` in `examples/billing-engine` | |
 | `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` | Rust, which `rust-toolchain.toml` picks |
 | `npm run verify` | testnet; checks the claims in the README with it |
+| `npm run real-program -- ach` | Docker and a network; takes a program from `docs/RECIPES.md` through pack, build, encryption and rebuild |
 
 After a change of the contract: `npm run build:contract` and `npm run bindings` (both need
 [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30.0.1), then
@@ -45,6 +46,7 @@ push first. Then update the numbers in the README and in `docs/VERIFICATION.md`.
 | `src/scenario.ts` | The demo's story, for the terminal and the page. `stand-in.ts` builds and signs in GitHub's place. |
 | `src/cli/main.ts` | The command line |
 | `.github/workflows/deposit.yml` | The workflow that vendors call, as `example-release.yml` does |
+| `docs/RECIPES.md` | How to call it for programs in seven languages. `real-programs.yml` tries all of them with `test/real-program.ts`. |
 | `web/` | The page. It plays `docs/recorded-run`, lets visitors check it (`recorded.ts`), or runs the scenario. |
 
 ## Rules
