@@ -31,6 +31,7 @@ interface Command {
 const { positionals, values: options } = parseArgs({
   allowPositionals: true,
   options: {
+    archive: { type: "string" },
     files: { type: "string", default: "files" },
     host: { type: "string", default: "127.0.0.1" },
     port: { type: "string", default: "8080" },
@@ -128,9 +129,11 @@ const COMMANDS: Record<string, Record<string, Command>> = {
     },
     recover: {
       usage: "<agreement> <output.tar.gz>",
-      about: "open the source once the custodians have handed over their shares",
+      about: "open the source after a release (--archive, if you have the encrypted file)",
       async run(id, output) {
-        await writeFile(output!, await (await customer()).recover(number(id)), { flag: "wx" });
+        const copy = options.archive && (await readFile(options.archive));
+        const source = await (await customer()).recover(number(id), copy || undefined);
+        await writeFile(output!, source, { flag: "wx" });
         console.log(`Wrote ${output}. Its recipe.json says how it is built; rebuild does it.`);
       },
     },

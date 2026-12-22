@@ -128,3 +128,16 @@ test("a custodian that serves another file is skipped", async () => {
   const archive = toHex(scene.ledger.deposits[0]!.release.archive_hash);
   await assert.rejects(scene.reader.recover(AGREEMENT), new RegExp(`No custodian has file ${archive}`));
 });
+
+test("the customer's own copy of the encrypted source will do when no custodian has it", async () => {
+  const scene = await newScene();
+  release(scene);
+  for (const helper of scene.helpers) await helper.tend(AGREEMENT);
+  const { ledger, reader, transport } = scene;
+  const copy = await transport.download("first", toHex(ledger.deposits[0]!.release.archive_hash));
+  transport.custodians.clear();
+  await assert.rejects(reader.recover(AGREEMENT), /No custodian has file/);
+  assert.deepEqual(await reader.recover(AGREEMENT, copy), BUILD.source);
+  const other = reader.recover(AGREEMENT, randomBytes(copy.length));
+  await assert.rejects(other, /This is not the encrypted source of deposit 1/);
+});

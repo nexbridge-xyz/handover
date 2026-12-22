@@ -1,7 +1,7 @@
 // What the customer does: check that the software it runs is covered, and open
 // the source when the release has come.
 import { sha256Hex, toBase64, toHex, type Bytes } from "./bytes";
-import { unlockArchive } from "./envelope";
+import { unlockArchive, VerificationError } from "./envelope";
 import { isProtected, type Deposit, type Escrow, type Terms } from "./escrow";
 import { GITHUB, type Issuer } from "./evidence";
 import type { Identity } from "./identity";
@@ -55,8 +55,11 @@ export class Customer {
     };
   }
 
-  /** Opens the requested deposit with the shares that have been handed over. */
-  async recover(id: number): Promise<Bytes> {
+  /**
+   * Opens the requested deposit with the shares that have been handed over. The
+   * custodians have the encrypted source, but the customer may have a copy too.
+   */
+  async recover(id: number, copy?: Uint8Array): Promise<Bytes> {
     const { requested: number, terms } = await this.escrow.agreement(id);
     if (!number) throw new Error("No release has been requested");
     const deposit = await this.escrow.deposited(id, number);
@@ -69,8 +72,11 @@ export class Customer {
       throw new Error(`${shares.length} of the ${terms.threshold} shares it takes have arrived`);
     }
     const { part } = await this.openOwnPart(id, terms, deposit);
-    const archive = await this.download(terms, toHex(deposit.release.archive_hash));
-    return unlockArchive(archive, shares, part);
+    const hash = toHex(deposit.release.archive_hash);
+    if (copy && (await sha256Hex(copy)) !== hash) {
+      throw new VerificationError(`This is not the encrypted source of deposit ${number}`);
+    }
+    return unlockArchive(copy ?? (await this.download(terms, hash)), shares, part);
   }
 
   private openOwnPart(id: number, { customer }: Terms, { customer_part, release }: Deposit) {
