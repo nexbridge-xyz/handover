@@ -1,0 +1,27 @@
+# Puts the example in this repository in escrow, as a vendor's release workflow
+# would. The agreement has to name this repository and the workflow at the commit
+# below. Vendors usually start this with a tag instead, and take the version from
+# it: see the README.
+name: Example release
+
+on:
+  workflow_dispatch:
+    inputs:
+      agreement:
+        description: Number of the agreement on testnet
+        type: number
+        required: true
+
+jobs:
+  escrow:
+    uses: nexbridge-xyz/handover/.github/workflows/deposit.yml@0a90a312c3c9e9f2bff1be29d2cc43a3c7e48b0c
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      agreement: ${{ fromJSON(inputs.agreement) }}
+      version: 1.0.0
+      path: examples/billing-engine
+      image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+      build: node build.mjs
+      artifact: dist/billing-engine.mjs

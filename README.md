@@ -217,8 +217,9 @@ jobs:
       artifact: dist/app.mjs   # the file to ship; the job keeps it as software-12
 ```
 
-A vendor with several customers uses a matrix of agreement numbers. The vendor also has to run
-`check-in 12` from time to time, because a deposit does not count as one.
+[example-release.yml](.github/workflows/example-release.yml) does this for the example in this
+repository. A vendor with several customers uses a matrix of agreement numbers. The vendor also has to
+run `check-in 12` from time to time, because a deposit does not count as one.
 
 **A custodian** runs a service, behind a web server that adds https. The service checks and confirms
 deposits, keeps the encrypted files, and hands over its share when the contract has opened a release.

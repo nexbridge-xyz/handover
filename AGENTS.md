@@ -40,7 +40,7 @@ a run with `npm run demo -- --docker --record`.
 | `src/node/` | The parts for Node: `action.ts` is what the workflow runs, `build.ts` packs and builds, `service.ts` is a custodian's service |
 | `src/scenario.ts` | The demo's story, for the terminal and the page |
 | `src/cli/main.ts` | The command line |
-| `.github/workflows/deposit.yml` | The workflow that vendors call |
+| `.github/workflows/deposit.yml` | The workflow that vendors call, as `example-release.yml` does |
 | `web/` | The page. It plays `docs/evidence.json` or runs the scenario. |
 
 ## Rules
