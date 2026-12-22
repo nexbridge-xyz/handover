@@ -108,6 +108,13 @@ export async function sealedHash({ shares, customer_part }: SealedRelease): Prom
   return sha256Hex(JSON.stringify(parts.map((part) => part.map(toHex))));
 }
 
+/** Covers all of a release, so that a spoiled copy of it has another hash. */
+export async function releaseHash(sealed: SealedRelease): Promise<string> {
+  const { version, archive_hash, evidence_hash } = sealed.release;
+  const parts = [version, toHex(archive_hash), toHex(evidence_hash), await sealedHash(sealed)];
+  return sha256Hex(JSON.stringify(parts));
+}
+
 /**
  * Returns the statement about a deposit if GitHub signed it and it matches the
  * deposit in every respect. Otherwise throws the first reason why not.

@@ -246,9 +246,15 @@ impl Handover {
         if release.version.is_empty() || release.version.len() > MAX_TEXT_BYTES {
             return Err(Error::InvalidText);
         }
-        // Two custodians may pass on the same release at the same time.
+        // Two custodians may pass on the same release at the same time. Comparing
+        // only the archive would let one of them block it with a spoiled copy.
         let latest = storage::deposit(&env, id, agreement.deposits);
-        if latest.is_some_and(|latest| latest.release.archive_hash == release.archive_hash) {
+        let is_repeated = latest.is_some_and(|latest| {
+            latest.release == release
+                && latest.shares == shares
+                && latest.customer_part == customer_part
+        });
+        if is_repeated {
             return Err(Error::AlreadyDone);
         }
         if shares.len() != terms.custodians.len() {
@@ -413,15 +419,17 @@ impl Handover {
         Ok(())
     }
 
-    /// The customer ends an agreement that was not released, or that is past its
-    /// end date, and takes back all the money left in it.
+    /// The customer ends an agreement and takes back all the money left in it.
+    /// After a release this has to wait until the end date, because the money
+    /// includes the custodians' fees for the release.
     pub fn close(env: Env, id: u32) -> Result<(), Error> {
         let mut agreement = load(&env, id)?;
         agreement.terms.customer.require_auth();
         if agreement.closed {
             return Err(Error::AlreadyDone);
         }
-        if stage(&env, &agreement) == Stage::Released {
+        let has_ended = env.ledger().timestamp() >= agreement.terms.ends_at;
+        if stage(&env, &agreement) == Stage::Released && !has_ended {
             return Err(Error::AlreadyReleased);
         }
         let refund = agreement.funds + agreement.release_reserve;

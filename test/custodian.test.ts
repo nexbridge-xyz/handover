@@ -99,7 +99,7 @@ test("a release that all received goes on the ledger once", async (t) => {
   assert.deepEqual(confirmations(scene.ledger), [3]);
 });
 
-test("a deposit without genuine evidence is refused, and the next one is not held up", async () => {
+test("deposits without genuine evidence are refused and do not hold up others", async () => {
   const scene = await newScene();
   const custodians = scene.custodians.map(scene.start);
   const { bundle, archive } = await newRelease(scene);
@@ -116,14 +116,27 @@ test("a deposit without genuine evidence is refused, and the next one is not hel
   for (const custodian of custodians) {
     await assert.rejects(custodian.tend(AGREEMENT), /Deposit 2: No custodian has file/);
   }
-  assert.deepEqual(confirmations(scene.ledger), [0, 0]);
+  assert.deepEqual(confirmations(scene.ledger), [0, 0, 3]);
   const reasons = scene.deeds.filter(({ kind }) => kind === "refused").map(({ reason }) => reason);
   assert.deepEqual(reasons, Array(3).fill("The evidence does not open"));
+});
 
-  const next = await newRelease(scene, { version: "1.4.3" });
-  await scene.transport.send("first", next.bundle, next.archive);
-  for (const custodian of custodians) await assert.rejects(custodian.tend(AGREEMENT), /Deposit 2/);
-  assert.deepEqual(confirmations(scene.ledger), [0, 0, 3]);
+test("a spoiled copy on the ledger does not keep out the genuine release", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const scene = await newScene();
+  const [, second, third] = scene.custodians.map(scene.start);
+  const { bundle, archive } = await newRelease(scene);
+  await scene.transport.send("second", bundle, archive);
+  // The first custodian is dishonest, and faster than the others.
+  const shares = bundle.sealed.shares.map(({ commitment, sealed: { key_id, data } }) => ({
+    commitment,
+    sealed: { key_id, data: Buffer.from(randomBytes(data.length)) },
+  }));
+  scene.ledger.add({ ...bundle.sealed, shares });
+  t.mock.timers.tick(20_000);
+  await second!.tend(AGREEMENT);
+  await third!.tend(AGREEMENT);
+  assert.deepEqual(confirmations(scene.ledger), [0, 2]);
 });
 
 test("a share that does not match its commitment is refused", async () => {

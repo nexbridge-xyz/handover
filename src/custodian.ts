@@ -4,7 +4,13 @@ import { Buffer } from "buffer";
 import { sameBytes, sha256, toHex, type Bytes } from "./bytes";
 import { seal, VerificationError } from "./envelope";
 import { ContractRefusal, Stage, type Deposit, type Escrow, type Terms } from "./escrow";
-import { GITHUB, verifyEvidence, type Issuer, type SealedRelease } from "./evidence";
+import {
+  GITHUB,
+  releaseHash,
+  verifyEvidence,
+  type Issuer,
+  type SealedRelease,
+} from "./evidence";
 import type { FileStore } from "./files";
 import type { Identity } from "./identity";
 import { openKeyPart, type Bundle } from "./release";
@@ -24,6 +30,20 @@ export interface Deed {
   transaction?: string;
   /** Why the custodian refused. */
   reason?: string;
+}
+
+/** Says what a custodian did, for a sentence that starts with its name. */
+export function describeDeed({ kind, deposit, version }: Deed): string {
+  switch (kind) {
+    case "deposited":
+      return `puts release ${version} on the ledger as deposit ${deposit}`;
+    case "confirmed":
+      return `checks the statement and its own share, and confirms deposit ${deposit}`;
+    case "handed over":
+      return `hands its share of deposit ${deposit} over to the customer`;
+    case "refused":
+      return deposit ? `looks at deposit ${deposit}` : `passes on release ${version}`;
+  }
 }
 
 export interface CustodianOptions {
@@ -49,8 +69,8 @@ export class Custodian {
   private readonly received = new Map<string, { bundle: Bundle; at: number }>();
   /** `agreement/deposit` of the deposits that need no more attention. */
   private readonly settled = new Set<string>();
-  /** Hashes of the archives on the ledger, in order, for each agreement. */
-  private readonly archives = new Map<number, string[]>();
+  /** Hashes of the deposits on the ledger, in order, for each agreement. */
+  private readonly onLedger = new Map<number, string[]>();
 
   constructor(options: CustodianOptions) {
     this.escrow = options.escrow;
@@ -92,12 +112,12 @@ export class Custodian {
   /** Puts received releases on the ledger, unless somebody else already did. */
   private async passOn(id: number): Promise<void> {
     const { deposits, terms } = await this.escrow.agreement(id);
-    const onLedger = await this.archivesOnLedger(id, deposits);
+    const onLedger = await this.readLedger(id, deposits);
     // The first custodian acts at once. The others wait in case it does not.
     const patience = terms.custodians.indexOf(this.escrow.address) * PATIENCE;
     for (const [archive, { bundle, at }] of this.received) {
       if (bundle.agreement !== id || Date.now() - at < patience) continue;
-      if (!onLedger.includes(archive)) {
+      if (!onLedger.includes(await releaseHash(bundle.sealed))) {
         if (!(await this.files.has(archive))) continue;
         await this.deposit(bundle);
       }
@@ -118,12 +138,11 @@ export class Custodian {
     }
   }
 
-  private async archivesOnLedger(id: number, deposits: number): Promise<string[]> {
-    const known = this.archives.get(id) ?? [];
-    this.archives.set(id, known);
+  private async readLedger(id: number, deposits: number): Promise<string[]> {
+    const known = this.onLedger.get(id) ?? [];
+    this.onLedger.set(id, known);
     while (known.length < deposits) {
-      const { release } = await this.escrow.deposited(id, known.length + 1);
-      known.push(toHex(release.archive_hash));
+      known.push(await releaseHash(await this.escrow.deposited(id, known.length + 1)));
     }
     return known;
   }

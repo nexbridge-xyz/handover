@@ -1,196 +1,308 @@
 // The whole story on testnet, with every party played by a throwaway key.
 // Runs in Node (`npm run demo`) and in the browser (`npm run web`).
-import { Asset, Keypair, rpc } from "@stellar/stellar-sdk";
+import { Asset, Keypair, nativeToScVal, rpc, scValToNative } from "@stellar/stellar-sdk";
 
-import { generateEncryptionKeypair, openShare, sameBytes, unlockArchive } from "./envelope";
-import { Escrow, type Terms } from "./escrow";
+import { randomBytes, sameBytes, sha256Hex, toHex } from "./bytes";
+import { Custodian, describeDeed, type Deed } from "./custodian";
+import { Customer } from "./customer";
+import { unlockArchive } from "./envelope";
+import { Escrow, Stage, type Terms } from "./escrow";
+import { MemoryStore } from "./files";
+import { Identity } from "./identity";
 import type { Network } from "./networks";
+import { openKeyPart, sealRelease, type Build } from "./release";
+import { StandInIssuer } from "./stand-in";
+import type { Transport } from "./transport";
 
-export type CustodianState = "holding" | "confirmed" | "unreachable" | "passed-on";
-
+/** One thing that happens. Reads as a sentence that starts with the actor. */
 export interface Step {
-  kind: "done" | "refused" | "info";
+  actor: string;
   text: string;
-  /** Present when the step is a transaction on the network. */
-  hash?: string;
+  /** The actor was refused, for this reason. */
+  refusal?: string;
+  /** Hash of the transaction, if there was one. */
+  transaction?: string;
+  /** Title of the part of the story that starts here. */
+  chapter?: string;
+  /** What has changed for someone who watches. The web page draws it. */
+  scene?: Scene;
 }
 
-/** What has changed for someone watching. The web page draws it. */
 export interface Scene {
   vendor?: "present" | "silent" | "gone";
-  custodians?: Partial<Record<0 | 1 | 2, CustodianState>>;
-  /** What the customer sees when it opens the deposited file. */
-  file?: { readable: boolean; content: Uint8Array };
+  /** By name. */
+  custodians?: Record<string, "sealed" | "confirmed" | "unreachable" | "handed over">;
+  /** What the custodians keep, and later what the customer opens. */
+  file?: { isOpen: boolean; content: Uint8Array };
 }
 
-export interface ScenarioResult {
+/** What a computer and a web page do differently. */
+export interface Theatre {
+  transport: Transport;
+  /** Makes a custodian reachable and has it look at the ledger every few seconds. */
+  serve(custodian: Custodian, name: string): Promise<{ address: string; stop(): Promise<void> }>;
+  /** Builds the vendor's software and packs its source. */
+  build(): Promise<Build>;
+  /** Builds the software from the packed source. */
+  rebuild(source: Uint8Array): Promise<Uint8Array>;
+  report(step: Step): void;
+}
+
+export interface Outcome {
   contract: string;
   agreement: number;
 }
 
 const XLM = 10_000_000n;
-const CHECK_IN_EVERY = 30n; // seconds; months in real life
-const ANSWER_PERIOD = 15n;
-
-const SOURCE = `// billing-engine 1.0.0
-export function invoiceTotal(lines) {
-  return lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
-}
-`;
+const VENDOR_FEE = 100n * XLM;
+/** In seconds. These take months and weeks in real life. */
+const CHECK_IN_EVERY = 20n;
+const ANSWER_PERIOD = 20n;
+const DAY = 86_400n;
+/** Stands for the published workflow at the commit that the parties agreed on. */
+const WORKFLOW = `stand-in/handover/.github/workflows/deposit.yml@${"0".repeat(40)}`;
 
 export async function runScenario(
   network: Network,
   contractId: string,
-  report: (step: Step) => void,
-  show: (scene: Scene) => void = () => {},
-): Promise<ScenarioResult> {
+  theatre: Theatre,
+): Promise<Outcome> {
+  const { transport } = theatre;
   const server = new rpc.Server(network.rpcUrl);
-  const done = (text: string, hash?: string) => report({ kind: "done", text, hash });
-  const info = (text: string) => report({ kind: "info", text });
-  const refused = async (text: string, attempt: Promise<unknown>) => {
-    report({ kind: "refused", text: `${text}: ${await reasonForRefusal(attempt)}` });
-  };
-  const waitUntil = async (time: bigint) => {
-    while (BigInt((await server.getLatestLedger()).closeTime) <= time) {
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
-    }
-  };
+  const issuer = await StandInIssuer.create();
+  const report = (actor: string, text: string, more: Partial<Step> = {}) =>
+    theatre.report({ actor, text, ...more });
+  const refused = async (actor: string, text: string, attempt: Promise<unknown>) =>
+    report(actor, text, { refusal: await reasonForRefusal(attempt) });
 
-  const party = async () => {
+  // --- Everyone gets an account and publishes its keys. ---
+  const newParty = async () => {
     const signer = Keypair.random();
     await server.fundAddress(signer.publicKey());
     const escrow = new Escrow(network, contractId, signer);
-    return { escrow, address: signer.publicKey(), key: generateEncryptionKeypair() };
+    return { address: signer.publicKey(), escrow, identity: Identity.generate() };
   };
-  const [vendor, customer, arbiter, ...custodians] = await Promise.all([
-    party(), party(), party(), party(), party(), party(),
+  const deeds: Deed[] = [];
+  const newCustodian = async (name: string) => {
+    const party = await newParty();
+    const program = new Custodian({
+      ...party,
+      files: new MemoryStore(),
+      agreements: [],
+      issuer,
+      transport,
+      report: (deed) => {
+        deeds.push(deed);
+        report(name, ...sceneOf(name, deed));
+      },
+    });
+    const service = await theatre.serve(program, name);
+    await party.escrow.publishProfile(party.identity, service.address);
+    return { ...party, name, program, service };
+  };
+  const [vendor, customer, arbiter, first, second, third] = await Promise.all([
+    newParty(),
+    newParty(),
+    newParty(),
+    newCustodian("Custodian 1"),
+    newCustodian("Custodian 2"),
+    newCustodian("Custodian 3"),
   ]);
-  const [first, second, third] = custodians as [typeof vendor, typeof vendor, typeof vendor];
-  await Promise.all(
-    [customer, ...custodians].map(({ escrow, key }) => escrow.publishKey(key.publicKey)),
-  );
-  done("The customer and three custodians published ML-KEM-768 + X25519 keys");
+  const custodians = [first, second, third];
+  /** Waits until this many custodians have reported something. */
+  const deedsOf = (kind: Deed["kind"], count: number) =>
+    until(async () => deeds.filter((deed) => deed.kind === kind).length === count);
+  await customer.escrow.publishProfile(customer.identity);
+  const reader = new Customer(customer.escrow, customer.identity, issuer, transport);
 
-  const terms: Terms = {
-    vendor: vendor.address,
-    customer: customer.address,
-    arbiter: arbiter.address,
-    custodians: custodians.map(({ address }) => address),
-    threshold: 2,
-    token: Asset.native().contractId(network.passphrase),
-    vendor_fee: 100n * XLM,
-    custodian_fee: 5n * XLM,
-    fee_every: 86_400n,
-    check_in_every: CHECK_IN_EVERY,
-    answer_period: ANSWER_PERIOD,
-  };
-  const opened = await customer.escrow.open(terms, 1_000n * XLM);
-  const id = opened.result;
-  done(`The customer opened agreement ${id} and paid in 1,000 XLM for maintenance`, opened.hash);
+  try {
+    report("Everyone", "has a new testnet account and has published post-quantum keys", {
+      chapter: "The agreement",
+      scene: { vendor: "present" },
+    });
+    const terms: Terms = {
+      vendor: vendor.address,
+      customer: customer.address,
+      arbiter: arbiter.address,
+      custodians: custodians.map(({ address }) => address),
+      threshold: 2,
+      origin: { repository: 1n, workflow: WORKFLOW },
+      token: Asset.native().contractId(network.passphrase),
+      vendor_fee: VENDOR_FEE,
+      custodian_fee: 5n * XLM,
+      fee_every: DAY,
+      check_in_every: CHECK_IN_EVERY,
+      answer_period: ANSWER_PERIOD,
+      ends_at: BigInt(Math.floor(Date.now() / 1000)) + 365n * DAY,
+    };
+    const opened = await customer.escrow.open(terms, 1_000n * XLM);
+    const id = opened.result;
+    report("Customer", `opens agreement ${id}: 100 XLM to the vendor for source that builds`, {
+      transaction: opened.hash,
+    });
+    const accepted = await vendor.escrow.accept(id, terms);
+    report("Vendor", "accepts these exact terms", { transaction: accepted.hash });
 
-  // --- A deposit. ---
-  const source = new TextEncoder().encode(SOURCE);
-  const deposit = await vendor.escrow.deposit(id, "1.0.0", source, async () => "");
-  const { archive } = deposit;
-  done("The vendor encrypted release 1.0.0 and deposited three sealed shares", deposit.hash);
-  show({
-    vendor: "present",
-    custodians: { 0: "holding", 1: "holding", 2: "holding" },
-    file: { readable: false, content: archive },
-  });
+    // --- The build server does its work, and the custodians theirs. ---
+    const build = await theatre.build();
+    const softwareHash = await sha256Hex(build.software);
+    report("Build server", "packs the source, then builds the software from that pack alone", {
+      chapter: "A release",
+    });
+    const signForBuild = (audience: string) => issuer.sign(issuer.claims(terms.origin, audience));
+    const { bundle, archive } = await sealRelease(vendor.escrow, id, build, signForBuild);
+    report(
+      "Build server",
+      "encrypts the source, seals a part of the key to each custodian and one to the customer, " +
+        "and gets a signed statement of what it built",
+      { scene: { file: { isOpen: false, content: archive } } },
+    );
+    for (const { program, service } of custodians) {
+      program.agreements.add(id);
+      await transport.send(service.address, bundle, archive);
+    }
+    report("Build server", "sends everything to the custodians. It has no wallet and no secrets");
+    await deedsOf("confirmed", 3);
+    const { paid, transaction } = await findPayment(server, contractId, id);
+    report("Contract", `has paid the vendor ${paid / XLM} XLM upon the second confirmation`, {
+      transaction,
+    });
 
-  const { release, shares } = await first.escrow.deposited(id, deposit.number);
-  const ownShare = await openShare(shares[0]!.sealed, first.key.secretKey, {
-    networkPassphrase: network.passphrase,
-    contractId,
-    agreement: id,
-    deposit: deposit.number,
-    custodian: first.address,
-    reader: first.address,
-  });
-  await refused(
-    "One custodian tries to open the source alone",
-    unlockArchive(archive, [ownShare]),
-  );
+    // --- What the customer gets out of it every day. ---
+    const { number, statement } = (await reader.findDeposit(id, build.software))!;
+    report(
+      "Customer",
+      `checks the program that it runs: its source is in deposit ${number}, ` +
+        `built from commit ${statement.commit.slice(0, 7)}`,
+      { chapter: "Can the customer rely on it?" },
+    );
+    const changed = new TextDecoder().decode(build.software).replace("standard: 10", "standard: 12");
+    if ((await reader.findDeposit(id, new TextEncoder().encode(changed))) !== undefined) {
+      throw new Error("A changed program passed the check");
+    }
+    report("Customer", "checks a copy in which somebody changed the tax rate", {
+      refusal: "No deposit contains the source of this file",
+    });
+    const forger = await StandInIssuer.create();
+    const empty = { ...build, version: "1.1.0", source: new TextEncoder().encode("nothing") };
+    const forged = await sealRelease(vendor.escrow, id, empty, (audience) =>
+      forger.sign(forger.claims(terms.origin, audience)),
+    );
+    await refused(
+      "Vendor",
+      "tries to deposit an empty project, with a statement that it signed itself",
+      transport.send(first.service.address, forged.bundle, forged.archive),
+    );
+    const parts = await Promise.all(
+      custodians.map(async ({ address, identity }, i) => {
+        const hash = toHex(bundle.sealed.release.archive_hash);
+        const context = { ...vendor.escrow.place(id), archive: hash, holder: address, reader: address };
+        return (await openKeyPart(bundle.sealed.shares[i]!.sealed, identity, context)).part;
+      }),
+    );
+    await refused(
+      "All custodians",
+      "put their shares together to read the source behind the customer's back",
+      unlockArchive(archive, parts, randomBytes(32)),
+    );
 
-  const confirmed = await first.escrow.confirm(id, archive, first.key);
-  done("Custodian 1 checked its share and confirmed", confirmed.hash);
-  show({ custodians: { 0: "confirmed" } });
-  const completed = await second.escrow.confirm(id, archive, second.key);
-  done("Custodian 2 confirmed, so the vendor was paid 100 XLM", completed.hash);
-  show({ custodians: { 1: "confirmed" } });
-  const extra = await third.escrow.confirm(id, archive, third.key);
-  done("Custodian 3 confirmed too", extra.hash);
-  show({ custodians: { 2: "confirmed" } });
+    // --- A missed check-in that turns out to be nothing. ---
+    const requestWhenOverdue = async (text: string, chapter: string) => {
+      const { last_check_in } = await customer.escrow.agreement(id);
+      await customer.escrow.waitUntil(last_check_in + CHECK_IN_EVERY);
+      report("Vendor", "misses a check-in", { chapter, scene: { vendor: "silent" } });
+      const { hash } = await customer.escrow.requestRelease(id, 1);
+      report("Customer", text, { transaction: hash });
+    };
+    await requestWhenOverdue("asks for the source", "A false alarm");
+    const answer = await vendor.escrow.checkIn(id);
+    report("Vendor", "checks in, which cancels the request", {
+      transaction: answer.hash,
+      scene: { vendor: "present" },
+    });
 
-  // --- A missed check-in that turns out to be nothing. ---
-  const returned = await vendor.escrow.checkIn(id);
-  done("The vendor checked in", returned.hash);
-  await refused("The customer asks for the source now", customer.escrow.requestRelease(id));
-  const overdue = async () => {
-    const { last_check_in } = await customer.escrow.agreement(id);
-    await waitUntil(last_check_in + CHECK_IN_EVERY);
-  };
-  await overdue();
-  const early = await customer.escrow.requestRelease(id);
-  done("The vendor missed a check-in; the customer asked for the source", early.hash);
-  show({ vendor: "silent" });
-  const answered = await vendor.escrow.checkIn(id);
-  done("The vendor answered in time, which cancelled the request", answered.hash);
-  show({ vendor: "present" });
-
-  // --- The vendor is gone. ---
-  await overdue();
-  const request = await customer.escrow.requestRelease(id);
-  done("The vendor went silent again; the customer asked again", request.hash);
-  show({ vendor: "silent" });
-  await refused(
-    "A custodian tries to hand over its share before the vendor's time to answer is up",
-    first.escrow.client.hand_over({
-      custodian: first.address,
-      id,
-      key_id: shares[0]!.key_id,
-      sealed: shares[0]!.sealed,
-    }),
-  );
-  const { requested_at } = await customer.escrow.agreement(id);
-  await waitUntil(requested_at + ANSWER_PERIOD);
-  info("No answer: the release is open");
-  show({ vendor: "gone" });
-  await refused("The vendor tries to check in now", vendor.escrow.checkIn(id));
-
-  // --- Two of three custodians are enough. ---
-  const share1 = await first.escrow.handOver(id, first.key);
-  done("Custodian 1 sealed its share to the customer", share1.hash);
-  show({ custodians: { 0: "passed-on" } });
-  await refused(
-    "The customer tries with one share",
-    customer.escrow.recover(id, archive, customer.key),
-  );
-  info("Custodian 2 is unreachable");
-  show({ custodians: { 1: "unreachable" } });
-  const share3 = await third.escrow.handOver(id, third.key);
-  done("Custodian 3 sealed its share to the customer", share3.hash);
-  show({ custodians: { 2: "passed-on" } });
-  const recovered = await customer.escrow.recover(id, archive, customer.key);
-  if (!sameBytes(recovered, source)) throw new Error("The recovered source is different");
-  done(`The customer opened release ${release.version}: identical to what the vendor deposited`);
-  show({ file: { readable: true, content: recovered } });
-
-  return { contract: contractId, agreement: id };
+    // --- The vendor is gone, and so is a custodian. ---
+    await requestWhenOverdue(
+      `asks again. The vendor has ${ANSWER_PERIOD} seconds to answer, weeks in real life`,
+      "The vendor disappears",
+    );
+    await first.service.stop();
+    report("Custodian 1", "goes offline", { scene: { custodians: { [first.name]: "unreachable" } } });
+    await until(async () => (await customer.escrow.stage(id)) === Stage.Released);
+    report("Contract", "opens the release, as the vendor did not answer", {
+      scene: { vendor: "gone" },
+    });
+    await refused("Vendor", "tries to stop it now", vendor.escrow.checkIn(id));
+    await deedsOf("handed over", 2);
+    const source = await reader.recover(id);
+    report("Customer", "opens the source with its own part of the key and two shares", {
+      scene: { file: { isOpen: true, content: source } },
+    });
+    const rebuilt = await theatre.rebuild(source);
+    if (!sameBytes(rebuilt, build.software)) throw new Error("The rebuilt software is different");
+    report(
+      "Customer",
+      `builds it and gets the very program that it runs, SHA-256 ${softwareHash.slice(0, 16)}…`,
+    );
+    return { contract: contractId, agreement: id };
+  } finally {
+    await Promise.all(custodians.map(({ service }) => service.stop()));
+  }
 }
 
-/** Why a call failed. Refused calls are only simulated, so they have no transaction. */
-async function reasonForRefusal(attempt: Promise<unknown>): Promise<string> {
-  let outcome: unknown;
-  try {
-    outcome = await attempt;
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+/** What a custodian did, as the rest of a step. */
+function sceneOf(name: string, deed: Deed): [string, Partial<Step>] {
+  const states = { deposited: "sealed", confirmed: "confirmed", "handed over": "handed over" } as const;
+  const { kind, reason, transaction } = deed;
+  const scene = kind === "refused" ? undefined : { custodians: { [name]: states[kind] } };
+  return [describeDeed(deed), { refusal: reason, transaction, scene }];
+}
+
+/** The payment for the first deposit that enough custodians confirmed. */
+async function findPayment(
+  server: rpc.Server,
+  contractId: string,
+  id: number,
+): Promise<{ paid: bigint; transaction: string }> {
+  const topics = [nativeToScVal("protected", { type: "symbol" }), nativeToScVal(id, { type: "u32" })];
+  const { sequence } = await server.getLatestLedger();
+  return until(async () => {
+    const { events } = await server.getEvents({
+      startLedger: sequence - 100,
+      filters: [
+        {
+          type: "contract",
+          contractIds: [contractId],
+          topics: [topics.map((topic) => topic.toXDR("base64"))],
+        },
+      ],
+    });
+    const [event] = events;
+    return event && { paid: scValToNative(event.value).paid, transaction: event.txHash };
+  });
+}
+
+/** Tries again until there is a result. One failure of the network is no reason to stop. */
+async function until<T>(attempt: () => Promise<T | undefined | false>): Promise<T> {
+  const deadline = Date.now() + 120_000;
+  let problem = "there is no result yet";
+  while (Date.now() < deadline) {
+    try {
+      const result = await attempt();
+      if (result) return result;
+    } catch (error) {
+      problem = (error as Error).message;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
-  const { result } = (outcome ?? {}) as {
-    result?: { isErr?: () => boolean; unwrapErr?: () => { message: string } };
-  };
-  if (result?.isErr?.()) return result.unwrapErr!().message;
+  throw new Error(`Testnet has not come this far in two minutes: ${problem}`);
+}
+
+async function reasonForRefusal(attempt: Promise<unknown>): Promise<string> {
+  try {
+    await attempt;
+  } catch (error) {
+    return (error as Error).message;
+  }
   throw new Error("Something went through that should have been refused");
 }

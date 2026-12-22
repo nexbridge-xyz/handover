@@ -1,6 +1,6 @@
 {
   "name": "handover",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -10,6 +10,7 @@
   "scripts": {
     "demo": "tsx src/demo.ts",
     "handover": "tsx src/cli/main.ts",
+    "deposit": "tsx src/node/action.ts",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "web": "vite web",

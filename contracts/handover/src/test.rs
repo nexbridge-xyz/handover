@@ -572,18 +572,40 @@ fn bad_deposits_are_refused() {
 }
 
 #[test]
-fn passing_on_the_same_archive_twice_makes_one_deposit() {
+fn passing_on_the_same_release_twice_makes_one_deposit() {
     let world = World::accepted();
+    let (release, shares, part) = (world.release(1), world.shares(), world.sealed(1));
+    let deposit = |release: &Release, shares: &Vec<Share>, part: &Sealed| {
+        world
+            .client
+            .try_deposit(&world.vendor, &1, release, shares, part)
+    };
     assert_eq!(world.deposit(1), 1);
-    let again = world.client.try_deposit(
-        &world.vendor,
-        &1,
-        &world.release(1),
-        &world.shares(),
-        &world.sealed(1),
-    );
+    let again = deposit(&release, &shares, &part);
     assert_eq!(error!(again), Error::AlreadyDone);
-    assert_eq!(world.deposit(2), 2);
+
+    // Each part counts: a spoiled copy must not keep out the genuine release.
+    let mut spoiled_release = release.clone();
+    spoiled_release.evidence_hash = BytesN::from_array(&world.env, &[0; 32]);
+    let mut spoiled_shares = shares.clone();
+    spoiled_shares.pop_front();
+    spoiled_shares.push_front(Share {
+        commitment: BytesN::from_array(&world.env, &[0; 32]),
+        sealed: world.sealed(1),
+    });
+    let mut spoiled_part = part.clone();
+    spoiled_part.data.push_back(0);
+    for (i, spoiled) in [
+        deposit(&spoiled_release, &shares, &part),
+        deposit(&release, &spoiled_shares, &part),
+        deposit(&release, &shares, &spoiled_part),
+        deposit(&release, &shares, &part),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(spoiled, Ok(Ok(2 + i as u32)));
+    }
 }
 
 #[test]
@@ -784,6 +806,17 @@ fn after_a_release_only_the_custodians_fees_stay() {
     world.hand_over(0, 1);
     world.hand_over(1, 1);
     assert_eq!(world.balance(contract), 0);
+}
+
+#[test]
+fn a_released_agreement_can_be_closed_after_its_end_date() {
+    let world = World::released();
+    world.hand_over(0, 1);
+    world.wait(3_650 * DAY);
+    assert_eq!(world.stage(), Stage::Released);
+    world.client.close(&1);
+    assert_eq!(world.balance(&world.client.address), 0);
+    assert_eq!(world.stage(), Stage::Ended);
 }
 
 #[test]

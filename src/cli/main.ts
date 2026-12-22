@@ -1,63 +1,242 @@
 // `npm run handover -- <command>`: one command for each thing a party does.
 // The signing key comes from HANDOVER_SECRET, never from the command line.
 import { readFile, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { Keypair, Operation, hash, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Keypair } from "@stellar/stellar-sdk";
 
-import { encryptionKeypair, generateEncryptionKeypair, sha256 } from "../envelope";
+import { sha256Hex, toHex } from "../bytes";
+import { Custodian, describeDeed, type Deed } from "../custodian";
+import { Customer, type Coverage } from "../customer";
+import { duties } from "../duties";
 import { Escrow, Stage, type Terms } from "../escrow";
-import { Client } from "../generated/contract";
+import { Identity } from "../identity";
 import { TESTNET as network } from "../networks";
+import { buildFromPack } from "../node/build";
+import { deployContract } from "../node/deploy";
+import { startService } from "../node/service";
+import { DiskStore } from "../node/store";
+import { decodeBundle } from "../release";
+import { parseTerms } from "../terms";
 
-const USAGE = `Usage: npm run handover -- <command>
+interface Command {
+  /** Names of the arguments. Those in brackets may be left out. */
+  usage: string;
+  about: string;
+  run(...args: string[]): Promise<void>;
+}
 
-Everyone
-  keygen                                  create an encryption key file
-  publish-key                             publish its public half
-  status <agreement>
+const { positionals, values: options } = parseArgs({
+  allowPositionals: true,
+  options: {
+    files: { type: "string", default: "files" },
+    host: { type: "string", default: "127.0.0.1" },
+    port: { type: "string", default: "8080" },
+  },
+});
+const identityFile = process.env.HANDOVER_IDENTITY ?? "handover.identity";
+const contractId = process.env.HANDOVER_CONTRACT ?? network.contractId;
 
-Customer
-  open <terms.json> <funds>               see docs/terms.example.json
-  fund <agreement> <amount>
-  request <agreement>                     ask for the source
-  recover <agreement> <archive> <output>  open it once the shares have arrived
-  withdraw <agreement>
-  close <agreement>
+const COMMANDS: Record<string, Record<string, Command>> = {
+  Everyone: {
+    keygen: {
+      usage: "",
+      about: "make an identity file with new post-quantum keys",
+      async run() {
+        await saveIdentity(Identity.generate(), "wx");
+        console.log(`Wrote ${identityFile}. Back it up: nobody can restore it.`);
+      },
+    },
+    publish: {
+      usage: "[address of your service]",
+      about: "publish your public keys, or replace them with new ones",
+      async run(service = "") {
+        const escrow = signed();
+        const current = await escrow.findProfile(escrow.address);
+        const identity = (await loadIdentity()).withRevision((current?.revision ?? 0) + 1);
+        // Saved first, so that no key is ever published that nobody has.
+        await saveIdentity(identity);
+        done(await escrow.publishProfile(identity, service));
+      },
+    },
+    status: {
+      usage: "<agreement>",
+      about: "show an agreement and who has to do what",
+      async run(id) {
+        await showStatus(number(id));
+      },
+    },
+    due: {
+      usage: "<agreement> [days]",
+      about: "fail if somebody has to act within 7 (or other) days; for a scheduled job",
+      async run(id, days = "7") {
+        const urgent = await listDuties(number(id), Number(days));
+        console.log(urgent.length ? urgent.join("\n") : `Nothing is due within ${days} days`);
+        if (urgent.length) process.exitCode = 1;
+      },
+    },
+  },
+  Customer: {
+    open: {
+      usage: "<terms.json> <funds>",
+      about: "propose an agreement; see docs/terms.example.json",
+      async run(file, funds) {
+        const sent = await signed().open(await loadTerms(file!), amount(funds));
+        console.log(`Agreement ${sent.result}`);
+        done(sent);
+      },
+    },
+    fund: {
+      usage: "<agreement> <amount>",
+      about: "add money for fees",
+      run: async (id, value) => done(await signed().fund(number(id), amount(value))),
+    },
+    check: {
+      usage: "<agreement> <file>",
+      about: "fail unless the source of this very file is in escrow",
+      async run(id, file) {
+        const software = await readFile(file!);
+        const coverage = await (await customer()).findDeposit(number(id), software);
+        if (!coverage) {
+          throw new Error(`The source of ${file} (${await sha256Hex(software)}) is not in escrow`);
+        }
+        showCoverage(file!, coverage);
+      },
+    },
+    request: {
+      usage: "<agreement> [deposit]",
+      about: "ask for the source after a missed check-in, or for another version later",
+      async run(id, deposit) {
+        const escrow = signed();
+        const { protected: latest } = await escrow.agreement(number(id));
+        const wanted = deposit ? number(deposit) : latest;
+        const isOpen = (await escrow.stage(number(id))) === Stage.Released;
+        done(await escrow[isOpen ? "requestVersion" : "requestRelease"](number(id), wanted));
+      },
+    },
+    recover: {
+      usage: "<agreement> <output.tar.gz>",
+      about: "open the source once the custodians have handed over their shares",
+      async run(id, output) {
+        await writeFile(output!, await (await customer()).recover(number(id)), { flag: "wx" });
+        console.log(`Wrote ${output}. Its recipe.json says how it is built; rebuild does it.`);
+      },
+    },
+    rebuild: {
+      usage: "<source.tar.gz> <output>",
+      about: "build the software from it, in a container without a network",
+      async run(source, output) {
+        const software = await buildFromPack(await readFile(source!));
+        await writeFile(output!, software, { flag: "wx" });
+        console.log(`Wrote ${output}, SHA-256 ${await sha256Hex(software)}`);
+      },
+    },
+    withdraw: {
+      usage: "<agreement>",
+      about: "take back the money that was not spent",
+      run: async (id) => done(await signed().withdraw(number(id))),
+    },
+    close: {
+      usage: "<agreement>",
+      about: "end the agreement and take back all the money",
+      run: async (id) => done(await signed().close(number(id))),
+    },
+  },
+  Vendor: {
+    accept: {
+      usage: "<agreement> <terms.json>",
+      about: "accept an agreement if it has exactly these terms",
+      run: async (id, file) => done(await signed().accept(number(id), await loadTerms(file!))),
+    },
+    "check-in": {
+      usage: "<agreement>",
+      about: "show that you are still there",
+      run: async (id) => done(await signed().checkIn(number(id))),
+    },
+  },
+  Custodian: {
+    serve: {
+      usage: "<agreement> [more agreements]",
+      about: "do a custodian's work until stopped (--port, --host, --files)",
+      async run(...ids) {
+        const service = await startService(await custodian(ids.map(number)), {
+          host: options.host,
+          port: Number(options.port),
+          onError: (id, error) => log(`Agreement ${id}: ${error.message}`),
+        });
+        log(`Listening on ${service.address}. The internet must reach it through https`);
+        process.once("SIGINT", () => void service.stop());
+        process.once("SIGTERM", () => void service.stop());
+      },
+    },
+    import: {
+      usage: "<folder>",
+      about: "take a release by hand: the workflow's artifact `handover-deposit`",
+      async run(folder) {
+        const bundle = decodeBundle(await readFile(join(folder!, "bundle.json"), "utf8"));
+        const { agreement, sealed } = bundle;
+        let isSettled = false;
+        const self = await custodian([agreement], ({ kind }) => {
+          isSettled = kind === "confirmed" || kind === "refused";
+        });
+        await self.receive(bundle);
+        const archive = await readFile(join(folder!, "archive"));
+        await self.files.save(toHex(sealed.release.archive_hash), [archive]);
+        while (!isSettled) {
+          await self.tend(agreement);
+          if (!isSettled) await new Promise((resolve) => setTimeout(resolve, 5_000));
+        }
+      },
+    },
+  },
+  Arbiter: {
+    order: {
+      usage: "<agreement> <deposit>",
+      about: "open the release of a deposit at once",
+      run: async (id, deposit) => done(await signed().orderRelease(number(id), number(deposit))),
+    },
+  },
+  Anyone: {
+    deploy: {
+      usage: "",
+      about: "put a new copy of the contract on testnet",
+      async run() {
+        console.log(await deployContract(network, signer()));
+      },
+    },
+  },
+};
 
-Vendor
-  deposit <agreement> <version> <source archive> <encrypted output> [address]
-  check-in <agreement>
+const HELP = `Usage: npm run handover -- <command>
 
-Custodian
-  confirm <agreement> <encrypted archive>
-  hand-over <agreement>
+${Object.entries(COMMANDS)
+  .map(([party, commands]) => {
+    const lines = Object.entries(commands).map(
+      ([name, { about, usage }]) => `  ${`${name} ${usage}`.padEnd(38)} ${about}`,
+    );
+    return `${party}\n${lines.join("\n")}`;
+  })
+  .join("\n\n")}
 
-Arbiter
-  order <agreement>
+HANDOVER_SECRET    your Stellar secret key
+HANDOVER_IDENTITY  your identity file, if it is not handover.identity
+HANDOVER_CONTRACT  a contract other than ${network.contractId}
 
-Anyone
-  deploy                                  put a new copy of the contract on testnet
+Everything runs on testnet. Amounts are in the token's smallest unit: 1 XLM or
+USDC is 10000000.`;
 
-Amounts are in the token's smallest unit. HANDOVER_SECRET holds the Stellar
-secret key, HANDOVER_KEY the path of the encryption key file (handover.key),
-HANDOVER_CONTRACT another contract than ${network.contractId}.
-`;
+// --- Input ---
 
-const { positionals } = parseArgs({ allowPositionals: true });
-const [command = "help", ...args] = positionals;
-const keyFile = process.env.HANDOVER_KEY ?? "handover.key";
-
-function argument(index: number, name: string): string {
-  const value = args[index];
-  if (value === undefined) throw new Error(`Missing <${name}>\n\n${USAGE}`);
+function number(text: string | undefined): number {
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${text} is not a number from 1 up`);
   return value;
 }
 
-function agreementId(): number {
-  const id = Number(argument(0, "agreement"));
-  if (!Number.isInteger(id) || id < 1) throw new Error("The agreement must be a number");
-  return id;
+function amount(text: string | undefined): bigint {
+  if (!/^\d+$/.test(text ?? "")) throw new Error(`${text} is not a whole amount`);
+  return BigInt(text!);
 }
 
 function signer(): Keypair {
@@ -66,144 +245,121 @@ function signer(): Keypair {
   return Keypair.fromSecret(secret);
 }
 
-function escrow(options = { readOnly: false }): Escrow {
-  const contractId = process.env.HANDOVER_CONTRACT ?? network.contractId;
-  return new Escrow(network, contractId, options.readOnly ? undefined : signer());
+function signed(): Escrow {
+  return new Escrow(network, contractId, signer());
 }
 
-async function encryptionKey() {
-  const hex = (await readFile(keyFile, "utf8")).trim();
-  if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error(`${keyFile} is not an encryption key file`);
-  return encryptionKeypair(Buffer.from(hex, "hex"));
+function readOnly(): Escrow {
+  return new Escrow(network, contractId);
 }
 
-/** Terms in JSON hold numbers; the contract wants big integers. */
-async function readTerms(path: string): Promise<Terms> {
-  const json = JSON.parse(await readFile(path, "utf8"));
-  const big = ["vendor_fee", "custodian_fee", "fee_every", "check_in_every", "answer_period"];
-  for (const name of big) json[name] = BigInt(json[name]);
-  return json;
+async function loadTerms(file: string): Promise<Terms> {
+  return parseTerms(await readFile(file, "utf8"));
 }
 
-const time = (seconds: bigint) =>
-  seconds === 0n ? "never" : new Date(Number(seconds) * 1000).toISOString();
+async function loadIdentity(): Promise<Identity> {
+  return Identity.parse(await readFile(identityFile, "utf8"));
+}
 
-const sent = (hash: string) => console.log(`Done: ${network.explorerUrl}/tx/${hash}`);
+/** The flag "wx" refuses to overwrite: a lost key cannot be made again. */
+async function saveIdentity(identity: Identity, flag = "w"): Promise<void> {
+  await writeFile(identityFile, identity.toString(), { flag, mode: 0o600 });
+}
 
-const commands: Record<string, () => Promise<void>> = {
-  async help() {
-    console.log(USAGE);
-  },
-  async keygen() {
-    const { secretKey } = generateEncryptionKeypair();
-    // "wx" refuses to overwrite: losing this key means losing the shares sealed to it.
-    await writeFile(keyFile, `${Buffer.from(secretKey).toString("hex")}\n`, {
-      flag: "wx",
-      mode: 0o600,
-    });
-    console.log(`Wrote ${keyFile}. Back it up; nobody can restore it.`);
-  },
-  async "publish-key"() {
-    sent(await escrow().publishKey((await encryptionKey()).publicKey));
-  },
-  async status() {
-    const { stage, agreement, protectedDeposit } = await escrow({ readOnly: true }).status(
-      agreementId(),
-    );
-    const { terms } = agreement;
-    console.log(`Stage            ${Stage[stage]}`);
-    console.log(`Vendor           ${terms.vendor}`);
-    console.log(`Customer         ${terms.customer}`);
-    console.log(`Protected        ${protectedDeposit?.release.version ?? "nothing yet"}`);
-    console.log(`Archive address  ${protectedDeposit?.release.archive_uri || "none"}`);
-    console.log(`Last check-in    ${time(agreement.last_check_in)}`);
-    console.log(`Next one due     ${time(agreement.last_check_in + terms.check_in_every)}`);
-    console.log(`Funds            ${agreement.funds}`);
-    console.log(`Shares passed on ${agreement.handed_over.length} of ${terms.threshold} needed`);
-  },
-  async open() {
-    const terms = await readTerms(argument(0, "terms.json"));
-    const { hash, result } = await escrow().open(terms, BigInt(argument(1, "funds")));
-    console.log(`Agreement ${result}`);
-    sent(hash);
-  },
-  async fund() {
-    sent((await escrow().fund(agreementId(), BigInt(argument(1, "amount")))).hash);
-  },
-  async request() {
-    sent((await escrow().requestRelease(agreementId())).hash);
-  },
-  async recover() {
-    const id = agreementId();
-    const archive = await readFile(argument(1, "archive"));
-    const output = argument(2, "output");
-    const source = await escrow({ readOnly: true }).recover(id, archive, await encryptionKey());
-    await writeFile(output, source, { flag: "wx" });
-    console.log(`Wrote ${output}`);
-  },
-  async withdraw() {
-    sent((await escrow().withdraw(agreementId())).hash);
-  },
-  async close() {
-    sent((await escrow().close(agreementId())).hash);
-  },
-  async deposit() {
-    const id = agreementId();
-    const version = argument(1, "version");
-    const source = await readFile(argument(2, "source archive"));
-    const output = argument(3, "encrypted output");
-    const { hash, number } = await escrow().deposit(id, version, source, async (archive) => {
-      await writeFile(output, archive, { flag: "wx" });
-      return args[4] ?? "";
-    });
-    console.log(`Deposit ${number}. Give ${output} to the customer and the custodians.`);
-    sent(hash);
-  },
-  async "check-in"() {
-    sent((await escrow().checkIn(agreementId())).hash);
-  },
-  async confirm() {
-    const archive = await readFile(argument(1, "encrypted archive"));
-    sent((await escrow().confirm(agreementId(), archive, await encryptionKey())).hash);
-  },
-  async "hand-over"() {
-    sent((await escrow().handOver(agreementId(), await encryptionKey())).hash);
-  },
-  async order() {
-    sent((await escrow().orderRelease(agreementId())).hash);
-  },
-  async deploy() {
-    const key = signer();
-    const wasm = await readFile(new URL("../../wasm/handover.wasm", import.meta.url));
-    const server = new rpc.Server(network.rpcUrl);
-    const upload = new TransactionBuilder(await server.getAccount(key.publicKey()), {
-      fee: "1000000",
-      networkPassphrase: network.passphrase,
-    })
-      .addOperation(Operation.uploadContractWasm({ wasm }))
-      .setTimeout(60)
-      .build();
-    const prepared = await server.prepareTransaction(upload);
-    prepared.sign(key);
-    const { status } = await server.pollTransaction((await server.sendTransaction(prepared)).hash);
-    if (status !== "SUCCESS") throw new Error(`The upload failed: ${status}`);
-    const deployment = await Client.deploy({
-      networkPassphrase: network.passphrase,
-      rpcUrl: network.rpcUrl,
-      publicKey: key.publicKey(),
-      signTransaction: key,
-      wasmHash: Buffer.from(hash(wasm)).toString("hex"),
-    });
-    const { result } = await deployment.signAndSend();
-    console.log(`Contract ${result.options.contractId}`);
-    console.log(`Wasm     ${Buffer.from(await sha256(wasm)).toString("hex")}`);
-  },
-};
+async function customer(): Promise<Customer> {
+  return new Customer(readOnly(), await loadIdentity());
+}
+
+async function custodian(
+  agreements: number[],
+  onDeed: (deed: Deed) => void = () => {},
+): Promise<Custodian> {
+  return new Custodian({
+    escrow: signed(),
+    identity: await loadIdentity(),
+    files: new DiskStore(options.files),
+    agreements,
+    report(deed) {
+      const { agreement, reason, transaction } = deed;
+      log(`Agreement ${agreement}: ${describeDeed(deed)}`);
+      if (reason) log(`  Refused: ${reason}`);
+      if (transaction) log(`  ${network.explorerUrl}/tx/${transaction}`);
+      onDeed(deed);
+    },
+  });
+}
+
+// --- Output ---
+
+function log(line: string): void {
+  console.log(`${new Date().toISOString()} ${line}`);
+}
+
+function done({ hash }: { hash: string }): void {
+  console.log(`Done: ${network.explorerUrl}/tx/${hash}`);
+}
+
+function date(seconds: bigint): string {
+  return seconds ? `${new Date(Number(seconds) * 1000).toISOString().slice(0, 16)}Z` : "never";
+}
+
+async function listDuties(id: number, days: number): Promise<string[]> {
+  const escrow = readOnly();
+  const [agreement, stage] = await Promise.all([escrow.agreement(id), escrow.stage(id)]);
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const limit = now + BigInt(Math.round(days * 86_400));
+  return duties(agreement, stage, now)
+    .filter(({ by }) => by <= limit)
+    .map(({ who, what, by }) => `By ${date(by)} the ${who} has to ${what}`);
+}
+
+async function showStatus(id: number): Promise<void> {
+  const escrow = readOnly();
+  const [agreement, stage] = await Promise.all([escrow.agreement(id), escrow.stage(id)]);
+  const { terms } = agreement;
+  const rows = {
+    Stage: Stage[stage],
+    Vendor: terms.vendor,
+    Customer: terms.customer,
+    Arbiter: terms.arbiter,
+    Custodians: terms.custodians.join("\n              "),
+    Needed: `${terms.threshold} custodians and the customer`,
+    "Built by": terms.origin.workflow,
+    From: `GitHub repository ${terms.origin.repository}`,
+    Deposits: agreement.deposits,
+    Protected: agreement.protected ? `up to deposit ${agreement.protected}` : "nothing yet",
+    Funds: agreement.funds,
+    "Last check-in": date(agreement.last_check_in),
+    Ends: date(terms.ends_at),
+  };
+  for (const [name, value] of Object.entries(rows)) console.log(`${name.padEnd(13)} ${value}`);
+  for (const duty of await listDuties(id, Infinity)) console.log(duty);
+}
+
+function showCoverage(file: string, { deposit, number, signatureChecked, statement }: Coverage) {
+  const { commit, contents, recipe, version } = statement;
+  const { committed, fetched } = contents;
+  const lines = Object.entries(committed.lines).map(([type, count]) => `${count} of ${type}`);
+  console.log(`The source of ${basename(file)} is in escrow.
+  Release    ${version}, deposit ${number}, from ${date(deposit.deposited_at)}
+  Confirmed  by ${deposit.confirmed.length} custodians
+  Built      from commit ${commit} with \`${recipe.build}\` in ${recipe.image}
+  Written    ${committed.files} files: ${lines.join(", ")} lines, ${committed.binary.files} binary files
+  Fetched    ${fetched.files} files${recipe.prepare && ` with \`${recipe.prepare}\``}
+  Signature  ${signatureChecked ? "GitHub's, checked now" : "checked by the custodians; GitHub no longer publishes the key"}`);
+}
 
 try {
-  const run = commands[command];
-  if (!run) throw new Error(`Unknown command ${command}\n\n${USAGE}`);
-  await run();
+  const [name = "help", ...args] = positionals;
+  const command = Object.values(COMMANDS).flatMap((commands) => commands[name] ?? [])[0];
+  if (!command) {
+    console.log(HELP);
+    if (name !== "help") throw new Error(`\nThere is no command ${name}`);
+  } else if (args.length < (command.usage.match(/</g)?.length ?? 0)) {
+    throw new Error(`Usage: npm run handover -- ${name} ${command.usage}`);
+  } else {
+    await command.run(...args);
+  }
 } catch (error) {
   console.error((error as Error).message);
   process.exitCode = 1;

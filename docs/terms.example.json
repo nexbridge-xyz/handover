@@ -1,13 +1,16 @@
 {
   "vendor": "G... the software company",
   "customer": "G... the company that uses the software",
-  "arbiter": "G... for example an escrow agent or a law firm",
+  "arbiter": "G... for example a law firm",
   "custodians": ["G...", "G...", "G..."],
   "threshold": 2,
-  "token": "C... the token contract, for example USDC",
+  "repository": 123456789,
+  "workflow": "nexbridge-xyz/handover/.github/workflows/deposit.yml@<the commit you have reviewed>",
+  "token": "C... the contract of the token, for example USDC",
   "vendor_fee": "10000000000",
   "custodian_fee": "100000000",
-  "fee_every": 7776000,
-  "check_in_every": 2592000,
-  "answer_period": 1209600
+  "fee_every_days": 365,
+  "check_in_every_days": 30,
+  "answer_period_days": 14,
+  "ends_on": "2031-12-31"
 }

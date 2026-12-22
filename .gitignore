@@ -4,3 +4,4 @@ dist/
 *.key
 .env
 test_snapshots/
+*.identity
