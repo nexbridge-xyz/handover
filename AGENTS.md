@@ -17,15 +17,19 @@ link to its transaction, and ends with exit code 0 and `Agreement N of https://s
 | Command | Needs |
 | --- | --- |
 | `npm run typecheck` | |
-| `npm test` | Docker for one test, which is skipped without it |
+| `npm test` | Docker for two tests, and root for one of them. They are skipped otherwise. |
 | `npm test` in `examples/billing-engine` | |
 | `cargo test`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` | Rust, which `rust-toolchain.toml` picks |
-| `npm run verify` | testnet; compares the claims in the README with it |
+| `npm run verify` | testnet; checks the claims in the README with it |
 
 After a change of the contract: `npm run build:contract` and `npm run bindings` (both need
 [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30.0.1), then
 `HANDOVER_SECRET=S… npm run handover -- deploy`, put the new address in `src/networks.ts`, and record
-a run with `npm run demo -- --docker --record`.
+a run.
+
+`npm run demo -- --github nexbridge-xyz/handover --docker --record` records one, in `docs/recorded-run`.
+It needs the GitHub CLI, signed in with write access. GitHub builds the commit that is on `main`, so
+push first. Then update the numbers in the README and in `docs/VERIFICATION.md`.
 
 ## Map
 
@@ -37,11 +41,11 @@ a run with `npm run demo -- --docker --record`.
 | `src/release.ts` | What the build server does after the build |
 | `src/custodian.ts`, `src/customer.ts`, `src/proof.ts` | What each party does. They do not know whether they run in Node or in a browser. |
 | `src/escrow.ts` | Calls the contract |
-| `src/node/` | The parts for Node: `action.ts` is what the workflow runs, `build.ts` packs and builds, `service.ts` is a custodian's service |
-| `src/scenario.ts` | The demo's story, for the terminal and the page |
+| `src/node/` | The parts for Node: `action.ts` is what the workflow runs, `build.ts` packs and builds, `service.ts` is a custodian's service, `github.ts` starts the workflow for the demo |
+| `src/scenario.ts` | The demo's story, for the terminal and the page. `stand-in.ts` builds and signs in GitHub's place. |
 | `src/cli/main.ts` | The command line |
 | `.github/workflows/deposit.yml` | The workflow that vendors call, as `example-release.yml` does |
-| `web/` | The page. It plays `docs/evidence.json` or runs the scenario. |
+| `web/` | The page. It plays `docs/recorded-run`, lets visitors check it (`recorded.ts`), or runs the scenario. |
 
 ## Rules
 
@@ -55,4 +59,5 @@ a run with `npm run demo -- --docker --record`.
   browser. Use WebCrypto there, not `node:crypto`.
 - A refusal that will never change is a `VerificationError` or a `ContractRefusal`. A custodian tries
   again after any other error.
-- Never commit an identity file or a secret key.
+- Never commit an identity file or a secret key. The one exception is the made-up customer of the
+  recorded run.

@@ -73,10 +73,14 @@ export interface Theatre {
   report(step: Step): void;
 }
 
+/** What it takes to check a run again later. */
 export interface Outcome {
   agreement: number;
   /** What the customer gave the auditor. */
   proof: Proof;
+  /** What the customer opened the source with. */
+  customer: Identity;
+  archive: Uint8Array;
 }
 
 const XLM = 10_000_000n;
@@ -300,7 +304,7 @@ export async function runScenario(
     if (!sameBytes(rebuilt, software)) throw new Error("The rebuilt software is different");
     const hash = (await sha256Hex(rebuilt)).slice(0, 16);
     report("Customer", `builds it and gets SHA-256 ${hash}…, the very program that it runs`);
-    return { agreement: id, proof };
+    return { agreement: id, proof, customer: customer.identity, archive };
   } finally {
     await Promise.all(custodians.map(({ service }) => service.stop()));
   }

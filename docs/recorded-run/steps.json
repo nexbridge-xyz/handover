@@ -1,8 +1,8 @@
 {
   "network": "testnet",
-  "recordedAt": "2026-12-22T05:49:41.933Z",
   "contract": "CDEGWJ27YILBPKFMXCFOZBHA4W6WYQ53KYDUJG7MV42BBPB3R4X4CYCM",
-  "agreement": 7,
+  "agreement": 19,
+  "recordedAt": "2026-12-22T08:57:01.836Z",
   "steps": [
     {
       "actor": "Everyone",
@@ -14,34 +14,35 @@
     },
     {
       "actor": "Customer",
-      "text": "opens agreement 7: 100 XLM to the vendor for source that builds",
-      "transaction": "b66aa0ccc347623339c471d423c0dc79894f9100ac92b248de172629df55ea90"
+      "text": "opens agreement 19: 100 XLM to the vendor for source that builds",
+      "transaction": "4b9e44d1fca732478934281487009fb064a33d4831f5040ca2bd2bc7d8b4d606"
     },
     {
       "actor": "Vendor",
       "text": "accepts these exact terms",
-      "transaction": "f2a82e9f86c847f48a9d71cc027766ddc0ec92732b8d59175260861399ad26cc"
+      "transaction": "a4b1df55d605735f8c58ae0872cdc3432dd93016d2b3fc0a21dd6b2b45dbb248"
     },
     {
-      "actor": "Build server",
+      "actor": "GitHub",
       "text": "packs the source, then builds the software from that pack alone",
-      "chapter": "A release"
+      "chapter": "A release",
+      "log": "https://github.com/nexbridge-xyz/handover/actions/runs/51015787775"
     },
     {
-      "actor": "Build server",
-      "text": "encrypts the source, seals a part of the key to each custodian and one to the customer, and gets a signed statement of what it built",
+      "actor": "GitHub",
+      "text": "encrypts the source, seals a part of the key to each custodian and one to the customer, and signs a statement of what it built",
       "scene": {
-        "archive": "514ccfaf85b276b7be217297bd4deedb825a0adb1baf2c96b5681ac230c3b348944e86e5df12304fefc03c15874fe265b2f23c35831d2d5b932486d605126ccddf4310c49f3ecfa908b57694fc2fc4deb09126cba9d8f5f2821c"
+        "archive": "934d28835604aa8a77f235600688b58b58558a0d8661375cfe11edade95325e7acb03bb881867ac597e30c9fe5fe305ae5390ed4aea293f82190dadec00527af3e6792f760e72cd7a694cf2f205b8bdefafba0263dcfe05195e7"
       }
     },
     {
-      "actor": "Build server",
-      "text": "sends everything to the custodians. It has no wallet and no secrets"
+      "actor": "Custodians",
+      "text": "get all of this. The build needed no wallet and no secrets"
     },
     {
       "actor": "Custodian 1",
       "text": "checks the statement and its own share, and puts release 1.0.0 on the ledger as deposit 1",
-      "transaction": "bfa4ff42592eccaa16e3c08ecdc0fb9865037d6d8bdf17113979d25be9748c8c",
+      "transaction": "e8195fc0e756efadc6ab25cdd8d66ab4c061064c89842f1ad3b0c9c41fd1d986",
       "scene": {
         "custodians": {
           "Custodian 1": "confirmed",
@@ -51,19 +52,9 @@
       }
     },
     {
-      "actor": "Custodian 2",
-      "text": "checks its own share and the same statement, and confirms deposit 1",
-      "transaction": "e9e71b4cb16b3d12e167e785e604e37283b78dba7369955911df3639f020365c",
-      "scene": {
-        "custodians": {
-          "Custodian 2": "confirmed"
-        }
-      }
-    },
-    {
       "actor": "Custodian 3",
       "text": "checks its own share and the same statement, and confirms deposit 1",
-      "transaction": "b0acbaec772e85af54ffe55b0912fb2b96144189bc1d704e4367059652b0c4a6",
+      "transaction": "311fac6bf14ea1a374955bf8825120142f6ae98cf0ec3063ab825dc42c8a8246",
       "scene": {
         "custodians": {
           "Custodian 3": "confirmed"
@@ -71,13 +62,23 @@
       }
     },
     {
+      "actor": "Custodian 2",
+      "text": "checks its own share and the same statement, and confirms deposit 1",
+      "transaction": "a5d9f5990c5d72e3c8050199890344312ada391da3d4c2e2f48f1a238b74dae8",
+      "scene": {
+        "custodians": {
+          "Custodian 2": "confirmed"
+        }
+      }
+    },
+    {
       "actor": "Contract",
       "text": "has paid the vendor 100 XLM upon the second confirmation",
-      "transaction": "e9e71b4cb16b3d12e167e785e604e37283b78dba7369955911df3639f020365c"
+      "transaction": "311fac6bf14ea1a374955bf8825120142f6ae98cf0ec3063ab825dc42c8a8246"
     },
     {
       "actor": "Customer",
-      "text": "checks the program that it runs: its source is in deposit 1, built from commit 5ca1ab1",
+      "text": "checks the program that it runs: its source is in deposit 1, built from commit 9a6cfdb",
       "chapter": "Can the customer rely on it?"
     },
     {
@@ -92,7 +93,7 @@
     {
       "actor": "Vendor",
       "text": "tries to deposit an empty project, with a statement that it signed itself",
-      "refusal": "The token's signature is wrong"
+      "refusal": "The token's issuer does not publish the key that signed it"
     },
     {
       "actor": "All custodians",
@@ -116,12 +117,12 @@
     {
       "actor": "Customer",
       "text": "asks for the source",
-      "transaction": "dfb359e731ce8214d14f13ec2f7a17fbb2656a9adb01b7fa803b59e3446f1462"
+      "transaction": "ea5104918cb59b5b4f53a28fa5c1c0e43bc255711e96b1e4910bfbe12332458a"
     },
     {
       "actor": "Vendor",
       "text": "checks in, which cancels the request",
-      "transaction": "bc589204cf8471a542a2536c70eebb44228bbe16878c64ec8eaf7831d0ed3f8f",
+      "transaction": "513c6d6d87fef45340c062d9843691ee73dd8b41f31e1c9ad564ba2c80187196",
       "scene": {
         "vendor": "present"
       }
@@ -137,7 +138,7 @@
     {
       "actor": "Customer",
       "text": "asks again. The vendor has 20 seconds to answer, weeks in real life",
-      "transaction": "db6bc8794df987049af3b690a4eb2e2ceb960929eeb71fa6c80d9bc5d2683b66"
+      "transaction": "9737bf7c2e98375ef21f61e2e14318d0a035485f32f9a0b723a81f36696230d8"
     },
     {
       "actor": "Custodian 1",
@@ -166,22 +167,22 @@
       "refusal": "This is not the share that the deposit promises."
     },
     {
-      "actor": "Custodian 3",
+      "actor": "Custodian 2",
       "text": "hands its share of deposit 1 over to the customer",
-      "transaction": "e35b2c672cfc48330d68a665d44fa5a6f1cb8791882b4d00c6c45a04a049e33b",
+      "transaction": "50dc30775dd2133e8dd86b3e9eefc511ccf780c0afe886597fa26ff10cb6bbe0",
       "scene": {
         "custodians": {
-          "Custodian 3": "handed over"
+          "Custodian 2": "handed over"
         }
       }
     },
     {
-      "actor": "Custodian 2",
+      "actor": "Custodian 3",
       "text": "hands its share of deposit 1 over to the customer",
-      "transaction": "4e115a8cff6c5d8e8ad6c96ecd0a1221103138e4c9422af74260c77555ade33b",
+      "transaction": "151826b208a4bf459503a03e9a061a1f360a8e12dd2ad4d0474ebe3b04965440",
       "scene": {
         "custodians": {
-          "Custodian 2": "handed over"
+          "Custodian 3": "handed over"
         }
       }
     },

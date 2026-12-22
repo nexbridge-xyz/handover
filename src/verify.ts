@@ -1,22 +1,23 @@
 // `npm run verify`: checks what the README claims against testnet. It sends
-// nothing and needs no keys.
+// nothing and needs no keys of yours.
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { styleText } from "node:util";
 
 import { Address, rpc, TransactionBuilder } from "@stellar/stellar-sdk";
 
 import { sha256Hex } from "./bytes";
+import { Customer } from "./customer";
 import { Escrow } from "./escrow";
+import { Identity } from "./identity";
 import { TESTNET } from "./networks";
-import { buildRelease, onThisComputer } from "./node/build";
-import { checkProof, type Proof } from "./proof";
+import { buildFromPack, onThisComputer } from "./node/build";
+import { checkProof } from "./proof";
 
-const file = (path: string) => new URL(`../${path}`, import.meta.url);
-const evidence = JSON.parse(await readFile(file("docs/evidence.json"), "utf8"));
-const transactions: string[] = evidence.steps.flatMap(
-  ({ transaction }: { transaction?: string }) => transaction ?? [],
-);
+const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url));
+const recorded = (name: string) => read(`docs/recorded-run/${name}`);
+const { agreement, contract, steps } = JSON.parse(String(await recorded("steps.json")));
+const proof = JSON.parse(String(await recorded("proof.json")));
+const escrow = new Escrow(TESTNET, TESTNET.contractId);
 
 /** Which function of our contract a transaction called, if it succeeded. */
 async function calledFunction(hash: string): Promise<string> {
@@ -27,7 +28,7 @@ async function calledFunction(hash: string): Promise<string> {
   if (!successful || operation?.type !== "invokeHostFunction") throw new Error(`${hash} failed`);
   if (operation.func.type !== "hostFunctionTypeInvokeContract") throw new Error(`${hash} is no call`);
   const { contractAddress, functionName } = operation.func.invokeContract;
-  if (Address.fromScAddress(contractAddress).toString() !== evidence.contract) {
+  if (Address.fromScAddress(contractAddress).toString() !== contract) {
     throw new Error(`${hash} called another contract`);
   }
   return String(functionName);
@@ -38,35 +39,36 @@ const checks: Record<string, () => Promise<string>> = {
     const deployed = await new rpc.Server(TESTNET.rpcUrl).getContractWasmByContractId(
       TESTNET.contractId,
     );
-    const [here, there] = [await readFile(file("wasm/handover.wasm")), deployed].map(sha256Hex);
+    const [here, there] = [await read("wasm/handover.wasm"), deployed].map(sha256Hex);
     if ((await here) !== (await there)) throw new Error(`Its Wasm has SHA-256 ${await there}`);
     return `SHA-256 ${await here}`;
   },
-  async "The transactions in docs/evidence.json succeeded"() {
-    const functions = await Promise.all([...new Set(transactions)].map(calledFunction));
-    return functions.join(", ");
+  async "The transactions of the recorded run succeeded"() {
+    const hashes = steps.flatMap(({ transaction }: { transaction?: string }) => transaction ?? []);
+    const functions = await Promise.all([...new Set<string>(hashes)].map(calledFunction));
+    return `agreement ${agreement}: ${functions.join(", ")}`;
   },
-  async "GitHub built the release of this run and signed for it"() {
-    const proof: Proof = JSON.parse(await readFile(file("docs/github-build.json"), "utf8"));
-    if (proof.agreement !== evidence.agreement) throw new Error("The proof is for another run");
-    const escrow = new Escrow(TESTNET, TESTNET.contractId);
-    const { agreement, deposit, signatureChecked, statement } = await checkProof(escrow, proof);
-    const { artifact, commit, recipe } = statement;
-    const example = fileURLToPath(file("examples/billing-engine"));
-    const here = await buildRelease(example, { ...statement, runner: () => onThisComputer });
-    if ((await sha256Hex(here.software)) !== artifact.sha256) {
-      throw new Error("The example builds to another file here than on GitHub");
-    }
+  async "GitHub built the release of that run and signed for it"() {
+    if (proof.agreement !== agreement) throw new Error("The proof is for another run");
+    const { agreement: agreed, deposit, signatureChecked, statement } = await checkProof(escrow, proof);
+    const { commit, recipe, run } = statement;
     return [
-      `agreement ${proof.agreement}, deposit ${proof.deposit}, confirmed by ${deposit.confirmed.length}`,
       signatureChecked
         ? "GitHub's signature is genuine, checked now"
         : "GitHub has replaced its key since. The custodians checked the signature before they confirmed",
-      `workflow ${agreement.terms.origin.workflow}`,
+      `confirmed on the ledger by ${deposit.confirmed.length} custodians`,
+      `workflow ${agreed.terms.origin.workflow}`,
       `commit ${commit}, \`${recipe.build}\` in ${recipe.image}`,
-      `the same build here gives the same file, SHA-256 ${artifact.sha256}`,
-      statement.run,
+      run,
     ].join("\n    ");
+  },
+  async "The customer can open its source, and it builds the very same program"() {
+    const customer = new Customer(escrow, Identity.parse(String(await recorded("customer.identity"))));
+    const source = await customer.recover(agreement, await recorded("archive"));
+    const program = await sha256Hex(await buildFromPack(source, () => onThisComputer));
+    const { artifact } = (await checkProof(escrow, proof)).statement;
+    if (program !== artifact.sha256) throw new Error(`It builds a program with SHA-256 ${program}`);
+    return `opened with the shares on the ledger, and built just now: SHA-256 ${program}`;
   },
 };
 

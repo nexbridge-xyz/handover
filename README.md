@@ -79,23 +79,33 @@ custodian who wants to be paid for a share that it made up.
 | --- | --- |
 | `npm run demo -- --docker` | the same, with the builds in a container without a network, like on GitHub |
 | `npm run web` | the same in your browser |
-| `npm run verify` | compares the claims of this README with testnet; sends nothing |
+| `npm run demo -- --github you/handover` | the same, but your fork's workflow builds and GitHub signs; needs the [GitHub CLI](https://cli.github.com) 2.87 or later |
+| `npm run verify` | checks what this README claims with testnet; sends nothing |
 | `npm run handover -- help` | lists the commands for [your own agreement](#use-it-with-your-own-release) |
 
 ### What is real, and what is played
 
-| | In the demo | With your own release |
-| --- | --- | --- |
-| Contract and payments | Stellar testnet | Stellar testnet |
-| Encryption, custodians' services, every check | the code in `src` | the same code |
-| Build | on your computer, or in a container with `--docker` | in a container on GitHub's machine |
-| Signature under the build's statement | by a stand-in for GitHub | by GitHub |
-| Parties | all played by the demo | separate people with separate keys |
-| Check-in and answer periods | 20 seconds each | for example 30 and 14 days |
+| | `npm run demo` | [The recorded run](docs/VERIFICATION.md#the-recorded-run) | Your own release |
+| --- | --- | --- | --- |
+| Contract and payments | Stellar testnet | Stellar testnet | Stellar testnet |
+| Encryption, custodians' services, every check | the code in `src` | the same code | the same code |
+| Build | on your computer | on GitHub's machine | on GitHub's machine |
+| Signature under the build's statement | by a stand-in for GitHub | by GitHub | by GitHub |
+| Parties | all played by the demo | all played by the demo | separate people with separate keys |
+| Check-in and answer periods | 20 seconds each | 20 seconds each | for example 30 and 14 days |
 
-GitHub itself has built and signed the example in this repository
-[once](https://github.com/nexbridge-xyz/handover/actions/runs/51010912293), for agreement 14. The page
-lets you check that, under "Be the auditor", and so does `npm run verify`.
+### Open the recorded deposit yourself
+
+The customer of the recorded run was made up, so its key is
+[in this repository](docs/recorded-run), next to the encrypted source and the proof for the auditor.
+Two buttons on the page use them. The same on your computer:
+
+```sh
+npm run handover -- audit docs/recorded-run/proof.json          # checks GitHub's signature, and the ledger
+export HANDOVER_IDENTITY=docs/recorded-run/customer.identity
+npm run handover -- recover 19 source.tar.gz --archive docs/recorded-run/archive
+npm run handover -- rebuild source.tar.gz billing-engine.mjs    # needs Docker; prints the same SHA-256
+```
 
 ## How it works
 
@@ -169,6 +179,10 @@ vendor chooses only its input. The vendor's commands run in a
 [Docker Official Image](https://hub.docker.com/search?badges=official) that is given by its digest, so
 nothing can hide in an image of the vendor's own.
 
+GitHub's [artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+are made for this too, but a private repository needs GitHub Enterprise Cloud for them. The token
+works on every plan.
+
 ### Why a ledger
 
 The payment, the proof and the clock have to be in one place that none of the parties runs. The
@@ -219,8 +233,9 @@ jobs:
 ```
 
 [example-release.yml](.github/workflows/example-release.yml) does this for the example in this
-repository. A vendor with several customers uses a matrix of agreement numbers. The vendor also has to
-run `check-in 12` from time to time, because a deposit does not count as one.
+repository, and then ships the file as a release on GitHub. A vendor with several customers uses a
+matrix of agreement numbers. The vendor also has to run `check-in 12` from time to time, because a
+deposit does not count as one.
 
 **A custodian** runs a service, behind a web server that adds https. The service checks and confirms
 deposits, keeps the encrypted files, and hands over its share when the contract has opened a release.
@@ -230,7 +245,8 @@ npm run handover -- serve 12 --port 8080 --files /srv/handover
 ```
 
 A custodian without a service can `import` the job's artifact `handover-deposit-12`. At least one
-custodian needs a service, because the customer gets the encrypted files from there.
+custodian should have a service, because the customer gets the encrypted files from there. The vendor
+can also ship them with each release, as the example does. They are of no use without the keys.
 
 **The customer** checks each file before it installs it, and has a daily job that tells what is due:
 
@@ -250,7 +266,7 @@ npm run handover -- audit proof.json app.mjs
 
 ```sh
 npm run handover -- request 12
-npm run handover -- recover 12 source.tar.gz
+npm run handover -- recover 12 source.tar.gz    # --archive <file> if you have the encrypted source
 npm run handover -- rebuild source.tar.gz app.mjs
 ```
 
@@ -261,7 +277,7 @@ custodian pays for its own transactions, so its fee has to cover them.
 
 | Publish keys | Open | Deposit | Confirm | Hand over a share | Everything else |
 | --- | --- | --- | --- | --- | --- |
-| 2.8 | 1.1 | 4.8 | 0.04 | 0.2 | below 0.001 |
+| 2.8 | 1.1 | 4.9 | 0.04 | 0.2 | below 0.001 |
 
 ## Limits
 

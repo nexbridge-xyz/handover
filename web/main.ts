@@ -1,8 +1,8 @@
 import { Buffer } from "buffer";
 
-import { GITHUB } from "../src/evidence";
 import { TESTNET } from "../src/networks";
 import type { Scene, Step } from "../src/scenario";
+import type { Rows } from "./recorded";
 
 // The Stellar SDK's generated clients expect Node's Buffer.
 globalThis.Buffer ??= Buffer;
@@ -121,18 +121,16 @@ async function live(): Promise<number> {
   return (await runScenario(TESTNET, TESTNET.contractId, theatre)).agreement;
 }
 
-const day = (time: string) =>
-  new Date(time).toLocaleDateString("en-GB", { dateStyle: "long" });
-
 /** Shows what `npm run demo -- --record` has recorded. */
 async function recording(): Promise<number> {
   const [{ default: record }, { packExample }] = await Promise.all([
-    import("../docs/evidence.json"),
+    import("../docs/recorded-run/steps.json"),
     import("./theatre"),
   ]);
+  const day = new Date(record.recordedAt).toLocaleDateString("en-GB", { dateStyle: "long" });
   element("origin").textContent =
-    `Recorded on ${day(record.recordedAt)}. GitHub built and signed this release. ` +
-    "The links lead to its log and to the transactions.";
+    `Recorded on ${day}, with a release that GitHub built and signed. ` +
+    "The links lead to GitHub's log and to the transactions.";
   for (const { scene, ...step } of record.steps as Step[]) {
     show({ ...step, scene: scene?.source ? { source: packExample() } : scene });
     const readingTime = 500 + 12 * step.text.length;
@@ -156,7 +154,7 @@ async function play(performance: () => Promise<number>): Promise<void> {
   }
 }
 
-async function describe(id: number): Promise<[string, string][]> {
+async function describe(id: number): Promise<Rows> {
   const [{ Escrow }, { duties }] = await Promise.all([
     import("../src/escrow"),
     import("../src/duties"),
@@ -182,8 +180,8 @@ async function describe(id: number): Promise<[string, string][]> {
 }
 
 /** Shows what `find` finds, or why it finds nothing. */
-async function showRows(id: string, find: Promise<[string, string][]>): Promise<void> {
-  const rows = await find.catch((error: Error): [string, string][] => [["Problem", error.message]]);
+async function showRows(id: string, find: Promise<Rows>): Promise<void> {
+  const rows = await find.catch((error: Error): Rows => [["Problem", error.message]]);
   element(id).replaceChildren(
     ...rows.flatMap(([name, value]) => {
       const term = document.createElement("dt");
@@ -198,28 +196,15 @@ async function showRows(id: string, find: Promise<[string, string][]>): Promise<
 const lookUp = () =>
   showRows("status", describe(Number(element<HTMLInputElement>("agreement").value)));
 
-/** Checks what the customer of the recorded run gives to an auditor. */
-async function audit(): Promise<[string, string][]> {
-  const [{ default: proof }, { default: copied }, { checkProof }, { Escrow }] = await Promise.all([
-    import("../docs/github-build.json"),
-    import("../docs/github-keys.json"),
-    import("../src/proof"),
-    import("../src/escrow"),
-  ]);
-  // Web pages may not read GitHub's keys from GitHub, so this one has a copy.
-  const issuer = { url: GITHUB.url, keys: async () => copied.keys };
-  const escrow = new Escrow(TESTNET, TESTNET.contractId);
-  const { agreement, deposit, statement } = await checkProof(escrow, proof, issuer);
-  const { artifact, commit, recipe, run } = statement;
-  return [
-    ["Signature", `genuine, by a key that GitHub published on ${day(copied.copiedAt)}`],
-    ["Built by", agreement.terms.origin.workflow],
-    ["Built with", `${recipe.build}, without a network, in ${recipe.image}`],
-    ["From commit", commit],
-    ["Program", `SHA-256 ${artifact.sha256}`],
-    ["Ledger", `agreement ${proof.agreement}, deposit ${proof.deposit}, confirmed by ${deposit.confirmed.length} custodians`],
-    ["Log", run],
-  ];
+async function checkProof(): Promise<Rows> {
+  return (await import("./recorded")).checkAsAuditor();
+}
+
+async function openSource(): Promise<Rows> {
+  const { rows, source } = await (await import("./recorded")).openAsCustomer();
+  element("source").textContent = source;
+  element("source").hidden = false;
+  return rows;
 }
 
 element("live").addEventListener("click", () => void play(live));
@@ -228,4 +213,5 @@ element("lookup").addEventListener("submit", (event) => {
   event.preventDefault();
   void lookUp();
 });
-element("check-proof").addEventListener("click", () => void showRows("proof", audit()));
+element("check-proof").addEventListener("click", () => void showRows("proof", checkProof()));
+element("open-source").addEventListener("click", () => void showRows("opened", openSource()));

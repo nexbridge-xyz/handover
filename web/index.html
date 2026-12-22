@@ -157,16 +157,29 @@
         </div>
       </section>
 
-      <section class="split" id="audit">
-        <h2>Be the auditor</h2>
+      <section class="split">
+        <h2>Check it yourself</h2>
         <div>
           <p>
-            GitHub has built and signed the release of the recorded run. Its customer gives you a
-            proof that opens the statement about this build and nothing else. Your browser compares
-            it with GitHub's signature and with the ledger.
+            GitHub built and signed the release of the recorded run. All other parties of that run
+            were made up, so you can have what they had.
+          </p>
+          <h3>As the auditor</h3>
+          <p>
+            The customer's proof opens the statement about the build, and nothing else. Your browser
+            compares it with GitHub's signature and with the ledger.
           </p>
           <button type="button" id="check-proof" class="secondary">Check the proof</button>
           <dl class="rules" id="proof" aria-live="polite"></dl>
+          <h3>As the customer</h3>
+          <p>
+            The vendor was gone, and two custodians put their shares on the ledger. Your browser
+            joins them with the customer's key, opens the source that GitHub had encrypted, and
+            builds it.
+          </p>
+          <button type="button" id="open-source" class="secondary">Open the source</button>
+          <dl class="rules" id="opened" aria-live="polite"></dl>
+          <pre class="code" id="source" hidden></pre>
         </div>
       </section>
 

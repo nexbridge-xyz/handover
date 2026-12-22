@@ -1,7 +1,7 @@
 // `npm run demo`: runs the scenario on testnet with throwaway keys.
 //   --docker                      builds in a container without a network
 //   --github <owner/repository>   has GitHub build and sign the release
-//   --record                      writes the steps and GitHub's proof to docs
+//   --record                      keeps the run in docs/recorded-run
 import { writeFile } from "node:fs/promises";
 import { parseArgs, styleText } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ import { buildFromPack, buildRelease, inContainer, onThisComputer } from "./node
 import { deployContract, isDeployed } from "./node/deploy";
 import { githubBuildServer } from "./node/github";
 import { startService } from "./node/service";
-import { runScenario, type Step } from "./scenario";
+import { runScenario, type Outcome, type Step } from "./scenario";
 import { standInBuildServer } from "./stand-in";
 import { HTTP } from "./transport";
 
@@ -65,12 +65,25 @@ async function findContract(): Promise<string> {
   return deployContract(TESTNET, signer);
 }
 
-/** Writes a file that the web page and `npm run verify` read. */
-async function record(name: string, content: object): Promise<void> {
+/** Keeps what the web page and `npm run verify` need to show and to check this run. */
+async function record({ agreement, archive, customer, proof }: Outcome): Promise<void> {
+  const recordedAt = new Date().toISOString();
+  const files = {
+    "steps.json": json({ network: TESTNET.name, contract, agreement, recordedAt, steps }),
+    "proof.json": json(proof),
+    "github-keys.json": json({ copiedAt: recordedAt, keys: await GITHUB.keys() }),
+    archive,
+    // Everyone may have the keys of a customer that was made up.
+    "customer.identity": customer.toString(),
+  };
+  for (const [name, content] of Object.entries(files)) {
+    await writeFile(new URL(`../docs/recorded-run/${name}`, import.meta.url), content);
+  }
+}
+
+function json(value: object): string {
   // The page has the source that the customer opens anyway.
-  const text = JSON.stringify(content, (key, value) => (key === "source" ? true : value), 2);
-  await writeFile(new URL(`../docs/${name}`, import.meta.url), `${text}\n`);
-  console.log(`Wrote docs/${name}`);
+  return `${JSON.stringify(value, (key, part) => (key === "source" ? true : part), 2)}\n`;
 }
 
 console.log(`Runs on testnet and takes two to three minutes. Every party is played by a new key,
@@ -79,7 +92,7 @@ if (!options.github) {
   console.log("This program also builds and signs in GitHub's place. For a real build see the README.");
 }
 const contract = await findContract();
-const { agreement, proof } = await runScenario(TESTNET, contract, {
+const outcome = await runScenario(TESTNET, contract, {
   transport: HTTP,
   serve: (custodian) => startService(custodian, { every: 3 }),
   buildServer: options.github
@@ -90,11 +103,5 @@ const { agreement, proof } = await runScenario(TESTNET, contract, {
   rebuild: (source) => buildFromPack(source, runner),
   report: print,
 });
-console.log(`\nAgreement ${agreement} of ${TESTNET.explorerUrl}/contract/${contract}`);
-
-if (options.record) {
-  const recordedAt = new Date().toISOString();
-  await record("evidence.json", { network: TESTNET.name, recordedAt, contract, agreement, steps });
-  await record("github-build.json", proof);
-  await record("github-keys.json", { copiedAt: recordedAt, keys: await GITHUB.keys() });
-}
+console.log(`\nAgreement ${outcome.agreement} of ${TESTNET.explorerUrl}/contract/${contract}`);
+if (options.record) await record(outcome);
