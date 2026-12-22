@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Handover: source-code escrow on Stellar</title>
+    <meta
+      name="description"
+      content="If a software vendor disappears, its customer gets the source code. Until then nobody can read it."
+    />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <span class="name">Handover</span>
+      <span>Testnet prototype, not audited</span>
+    </header>
+
+    <main>
+      <section class="lead">
+        <div class="pitch">
+          <h1>If your software vendor disappears, you get the source code.</h1>
+          <p>
+            Until then nobody can read it. The vendor encrypts every release and splits the key
+            among independent custodians. A Stellar contract decides when they may hand it over.
+          </p>
+          <button type="button" id="run" class="primary">Run a handover</button>
+          <p class="fine">
+            On testnet, with throwaway keys made in this page. Takes about two minutes.
+          </p>
+        </div>
+
+        <div class="stage" aria-label="Who holds what">
+          <p class="vendor" id="vendor" data-state="idle">
+            <span class="lamp" aria-hidden="true"></span>
+            <span>Vendor: <b id="vendor-state">not started</b></span>
+          </p>
+          <ul class="custodians" id="custodians">
+            <li data-state="idle"><i class="piece" aria-hidden="true"></i>Custodian 1<b>no share yet</b></li>
+            <li data-state="idle"><i class="piece" aria-hidden="true"></i>Custodian 2<b>no share yet</b></li>
+            <li data-state="idle"><i class="piece" aria-hidden="true"></i>Custodian 3<b>no share yet</b></li>
+          </ul>
+          <figure class="file" id="file" data-state="empty">
+            <figcaption>
+              <span id="file-state">What the customer holds: nothing yet</span>
+              <span class="sockets" aria-label="Two shares are needed">
+                <i class="piece" id="socket-1"></i><i class="piece" id="socket-2"></i>
+              </span>
+            </figcaption>
+            <pre id="file-content">The encrypted release appears here.</pre>
+          </figure>
+        </div>
+      </section>
+
+      <section id="record" hidden>
+        <h2>What happened on testnet</h2>
+        <ol id="log" class="log" aria-live="polite"></ol>
+      </section>
+
+      <section class="split">
+        <h2>How it works</h2>
+        <dl class="rules">
+          <dt>Deposit</dt>
+          <dd>
+            Each release gets a new key. Every custodian receives one share, sealed so that only it
+            can open it. One share alone reveals nothing.
+          </dd>
+          <dt>Get paid</dt>
+          <dd>
+            The maintenance fee reaches the vendor when enough custodians confirm that their share
+            works. A vendor that stops depositing stops being paid.
+          </dd>
+          <dt>Check in</dt>
+          <dd>
+            If the vendor misses a check-in, the customer can ask for the source. The vendor has a
+            fixed time to answer, which cancels the request.
+          </dd>
+          <dt>Hand over</dt>
+          <dd>
+            No answer, or an order from the arbiter, opens the release. Custodians seal their
+            shares to the customer and are paid for it.
+          </dd>
+        </dl>
+      </section>
+
+      <section class="split">
+        <h2>Why post-quantum</h2>
+        <div>
+          <p>
+            The sealed shares sit on a public ledger for the whole life of a contract, often many
+            years. Anyone can copy them today and wait for a quantum computer that breaks today's
+            key exchange. Shares are therefore sealed with ML-KEM-768 (FIPS 203) and X25519
+            together: an attacker has to break both.
+          </p>
+        </div>
+      </section>
+
+      <section class="split">
+        <h2>Look up an agreement</h2>
+        <div>
+          <form id="lookup">
+            <label for="agreement">Agreement number</label>
+            <input id="agreement" type="number" min="1" step="1" inputmode="numeric" required />
+            <button type="submit" class="secondary">Show status</button>
+          </form>
+          <dl class="rules" id="status" aria-live="polite"></dl>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        NexBridge Inc., Tokyo. Built for Stellar Hacks: Full Orbit. The README lists the limits.
+      </p>
+    </footer>
+  </body>
+</html>

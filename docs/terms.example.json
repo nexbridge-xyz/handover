@@ -1,0 +1,13 @@
+{
+  "vendor": "G... the software company",
+  "customer": "G... the company that uses the software",
+  "arbiter": "G... for example an escrow agent or a law firm",
+  "custodians": ["G...", "G...", "G..."],
+  "threshold": 2,
+  "token": "C... the token contract, for example USDC",
+  "vendor_fee": "10000000000",
+  "custodian_fee": "100000000",
+  "fee_every": 7776000,
+  "check_in_every": 2592000,
+  "answer_period": 1209600
+}
