@@ -10,11 +10,11 @@ import { promisify } from "node:util";
 import { sha256Hex, toHex } from "../bytes";
 import { Escrow, Stage } from "../escrow";
 import { TESTNET } from "../networks";
-import { encodeBundle, sealRelease } from "../release";
+import { encodeBundle, sealRelease, type Bundle } from "../release";
 import { HTTP } from "../transport";
 import { buildRelease } from "./build";
 
-const run = promisify(execFile);
+const execute = promisify(execFile);
 
 function variable(name: string, fallback?: string): string {
   const value = process.env[name]?.trim() || fallback;
@@ -55,11 +55,14 @@ async function checkAgreement(): Promise<void> {
 
 /** Copies the files of the commit, without the history. Returns the directory. */
 async function exportCommit(checkout: string, path: string): Promise<string> {
+  // Otherwise .gitattributes could quietly keep files out of the deposit.
+  const attributes = join(checkout, ".git", "info", "attributes");
+  await writeFile(attributes, "* -export-ignore -export-subst\n");
   const directory = await mkdtemp(join(tmpdir(), "handover-source-"));
   const archive = `${directory}.tar`;
   const tree = path === "." ? "HEAD" : `HEAD:${path}`;
-  await run("git", ["-C", checkout, "archive", "--format=tar", "-o", archive, tree]);
-  await run("tar", ["-xf", archive, "-C", directory]);
+  await execute("git", ["-C", checkout, "archive", "--format=tar", "-o", archive, tree]);
+  await execute("tar", ["-xf", archive, "-C", directory]);
   return directory;
 }
 
@@ -73,45 +76,66 @@ async function requestToken(audience: string): Promise<string> {
   return (await response.json()).value;
 }
 
-await checkAgreement();
-const checkout = variable("HANDOVER_SOURCE");
-const commit = (await run("git", ["-C", checkout, "rev-parse", "HEAD"])).stdout.trim();
-const source = await exportCommit(checkout, variable("HANDOVER_PATH", "."));
-console.log(`Building ${version} from commit ${commit}`);
-const build = await buildRelease(source, { version, commit, recipe });
-const { bundle, archive } = await sealRelease(escrow, agreement, build, requestToken);
+async function main(): Promise<void> {
+  await checkAgreement();
+  const checkout = variable("HANDOVER_SOURCE");
+  const commit = (await execute("git", ["-C", checkout, "rev-parse", "HEAD"])).stdout.trim();
+  const source = await exportCommit(checkout, variable("HANDOVER_PATH", "."));
+  console.log(`Building ${version} from commit ${commit}`);
+  const page = `${variable("GITHUB_SERVER_URL")}/${variable("GITHUB_REPOSITORY")}/actions/runs`;
+  const run = `${page}/${variable("GITHUB_RUN_ID")}`;
+  const build = await buildRelease(source, { version, commit, run, recipe });
+  const { bundle, archive } = await sealRelease(escrow, agreement, build, requestToken);
 
-const software = join(output, "software", basename(recipe.artifact));
-await mkdir(join(output, "software"), { recursive: true });
-await mkdir(join(output, "deposit"), { recursive: true });
-await writeFile(software, build.software);
-await writeFile(join(output, "deposit", "bundle.json"), encodeBundle(bundle));
-await writeFile(join(output, "deposit", "archive"), archive);
-await report([
-  `Built and sealed ${version} for agreement ${agreement}.`,
-  `SHA-256 of ${basename(recipe.artifact)}, the file to ship: ${await sha256Hex(build.software)}`,
-  `SHA-256 of the encrypted source: ${toHex(bundle.sealed.release.archive_hash)}`,
-]);
-
-const { terms } = await escrow.agreement(agreement);
-const services = await escrow.services(terms.custodians);
-let accepted = 0;
-for (const service of services) {
-  const problem = await HTTP.send(service, bundle, archive).then(
-    () => void accepted++,
-    (error: Error) => error,
-  );
-  await report([problem ? `${service} refused it: ${problem.message}` : `${service} has it.`]);
-}
-if (!accepted) {
-  await report([
-    "No custodian has it yet. Give the workflow's artifact `handover-deposit` to one of them.",
-  ]);
-  if (services.length) process.exitCode = 1;
+  const file = basename(recipe.artifact);
+  await save("software", { [file]: build.software });
+  await save("deposit", { "bundle.json": encodeBundle(bundle), archive });
+  await report(`Built and sealed ${version} for agreement ${agreement}.`);
+  await report(`SHA-256 of ${file}, the file to ship: ${await sha256Hex(build.software)}`);
+  await report(`SHA-256 of the encrypted source: ${toHex(bundle.sealed.release.archive_hash)}`);
+  await sendToCustodians(bundle, archive);
 }
 
-async function report(lines: string[]): Promise<void> {
-  for (const line of lines) console.log(line);
+/** Writes files that the workflow keeps as an artifact. */
+async function save(artifact: string, files: Record<string, string | Uint8Array>): Promise<void> {
+  const directory = join(output, artifact);
+  await mkdir(directory, { recursive: true });
+  for (const [name, content] of Object.entries(files)) {
+    await writeFile(join(directory, name), content);
+  }
+}
+
+/** One custodian is enough: the others get everything from it. */
+async function sendToCustodians(bundle: Bundle, archive: Uint8Array): Promise<void> {
+  const { terms } = await escrow.agreement(agreement);
+  const services = await escrow.services(terms.custodians);
+  let accepted = 0;
+  for (const service of services) {
+    try {
+      await HTTP.send(service, bundle, archive);
+      accepted++;
+      await report(`${service} has it.`);
+    } catch (error) {
+      await report(`${service} did not take it: ${(error as Error).message}`);
+    }
+  }
+  if (accepted) return;
+  const advice = `Give the artifact \`handover-deposit-${agreement}\` of this run to a custodian.`;
+  if (services.length) throw new Error(`No custodian has the release. ${advice}`);
+  await report(`These custodians have no service. ${advice}`);
+}
+
+/** Shows a line in the log and on the page of the run. */
+async function report(line: string): Promise<void> {
+  console.log(line);
   const summary = process.env.GITHUB_STEP_SUMMARY;
-  if (summary) await appendFile(summary, `${lines.join("\n\n")}\n\n`);
+  if (summary) await appendFile(summary, `${line}\n\n`);
+}
+
+try {
+  await main();
+} catch (error) {
+  // GitHub shows this line on the page of the run.
+  console.log(`::error::${(error as Error).message.replaceAll("\n", "%0A")}`);
+  process.exitCode = 1;
 }

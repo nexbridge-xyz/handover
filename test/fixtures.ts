@@ -2,7 +2,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
 
 import { toHex } from "../src/bytes";
-import { Stage, type Agreement, type Deposit, type Escrow, type Sealed, type Terms } from "../src/escrow";
+import { Stage, type Agreement, type Deposit, type Escrow, type Terms } from "../src/escrow";
 import type { Expected, SealedRelease } from "../src/evidence";
 import { Identity } from "../src/identity";
 import { TESTNET } from "../src/networks";
@@ -14,10 +14,11 @@ export const COMMIT = "c0ffee".padEnd(40, "0");
 export const BUILD: Build = {
   version: "1.4.2",
   commit: "12".repeat(20),
+  run: "https://github.com/vendor/software/actions/runs/1",
   recipe: { image: "node:22-alpine", prepare: "", build: "node build.mjs", artifact: "app.mjs" },
   contents: {
     committed: { files: 1, bytes: 26, lines: { ts: 1 }, binary: { files: 0, bytes: 0 } },
-    fetched: { files: 0, bytes: 0 },
+    prepared: { files: 0, bytes: 0, lines: {}, binary: { files: 0, bytes: 0 } },
   },
   source: new TextEncoder().encode("export const answer = 42;\n"),
   software: new TextEncoder().encode("var answer = 42;\n"),
@@ -42,7 +43,7 @@ function newParty(service = ""): Party {
  */
 export class Ledger {
   readonly deposits: Deposit[] = [];
-  readonly handedShares = new Map<string, Sealed>();
+  readonly handedShares = new Map<string, Uint8Array>();
   stage = Stage.AwaitingDeposit;
   requested = 0;
 
@@ -71,23 +72,23 @@ export class Ledger {
       },
       services: async (custodians) => custodians.map((owner) => this.party(owner).service),
       deposited: async (_, number) => structuredClone(deposits[number - 1]!),
-      deposit: async (_, sealed) => sent(this.add(sealed)),
+      deposit: async (_, sealed) => sent(this.add(sealed, [address])),
       confirm: async (_, number) => {
         deposits[number - 1]!.confirmed.push(address);
         return sent(undefined);
       },
       handedShare: async (_, number, custodian) => handedShares.get(`${number} ${custodian}`),
-      handOver: async (_, number, sealed) => {
-        handedShares.set(`${number} ${address}`, sealed);
+      handOver: async (_, number, share) => {
+        handedShares.set(`${number} ${address}`, share);
         return sent(undefined);
       },
     };
     return contract as Escrow;
   }
 
-  add(sealed: SealedRelease): number {
+  add(sealed: SealedRelease, confirmed: string[] = []): number {
     const deposited_at = BigInt(Math.floor(Date.now() / 1000));
-    return this.deposits.push({ ...sealed, confirmed: [], deposited_at });
+    return this.deposits.push({ ...sealed, confirmed, deposited_at });
   }
 
   private party(address: string): Party {

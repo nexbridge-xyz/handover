@@ -57,7 +57,7 @@ test("a release that reaches one custodian is confirmed by all", async () => {
   assert.deepEqual(confirmations(scene.ledger), [3]);
   assert.deepEqual(
     scene.deeds.map(({ kind }) => kind),
-    ["deposited", "confirmed", "confirmed", "confirmed"],
+    ["deposited", "confirmed", "confirmed"],
   );
   assert.ok(await third!.files.has(archiveHash(bundle)), "the third got the archive as well");
 });
@@ -105,8 +105,7 @@ test("deposits without genuine evidence are refused and do not hold up others", 
   const { bundle, archive } = await newRelease(scene);
   const junk = randomBytes(500);
   const { release } = bundle.sealed;
-  // The vendor deposits by itself: once with evidence that is junk, and once
-  // with evidence that nobody has.
+  // One deposit has evidence that is junk, and one has evidence that nobody has.
   for (const evidence_hash of [await sha256(junk), randomBytes(32)]) {
     const changed = { ...release, evidence_hash: Buffer.from(evidence_hash) };
     scene.ledger.add({ ...bundle.sealed, release: changed });
@@ -169,9 +168,9 @@ test("a custodian that lost its files gets them back from the others", async () 
   assert.deepEqual(confirmations(scene.ledger), [3]);
 });
 
-test("shares are handed over once, and again after the customer replaced its key", async () => {
+test("a share is handed over once, when the release is open", async () => {
   const scene = await newScene();
-  const { customer, deeds, ledger } = scene;
+  const { deeds, ledger } = scene;
   const first = scene.start(scene.custodians[0]!);
   const { bundle, archive } = await newRelease(scene);
   await scene.transport.send("first", bundle, archive);
@@ -180,12 +179,9 @@ test("shares are handed over once, and again after the customer replaced its key
 
   ledger.requested = 1;
   ledger.stage = Stage.Released;
-  const countHandedOver = () => deeds.filter(({ kind }) => kind === "handed over").length;
   await first.tend(AGREEMENT);
   await first.tend(AGREEMENT);
-  assert.equal(countHandedOver(), 1);
-  customer.identity = customer.identity.withRevision(2);
-  customer.revision = 2;
-  await first.tend(AGREEMENT);
-  assert.equal(countHandedOver(), 2);
+  assert.equal(deeds.filter(({ kind }) => kind === "handed over").length, 1);
+  const [share] = ledger.handedShares.values();
+  assert.deepEqual(await sha256(share!), new Uint8Array(ledger.deposits[0]!.shares[0]!.commitment));
 });

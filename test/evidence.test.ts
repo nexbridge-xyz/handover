@@ -5,8 +5,7 @@ import { sha256, sha256Hex, toHex } from "../src/bytes";
 import { decrypt, encrypt } from "../src/envelope";
 import {
   audience,
-  readStatement,
-  UnknownKeyError,
+  verifyConfirmed,
   verifyEvidence,
   type Expected,
   type Statement,
@@ -25,7 +24,6 @@ async function keyOfEvidence({ escrow, customer }: Setting): Promise<Uint8Array>
     ...escrow.place(bundle.agreement),
     archive: toHex(bundle.sealed.release.archive_hash),
     holder: customer.address,
-    reader: customer.address,
   };
   const { customer_part } = bundle.sealed;
   return (await openKeyPart(customer_part, customer.identity, context)).evidenceKey;
@@ -78,7 +76,6 @@ test("every custodian and the customer can read the evidence, and nobody else", 
     ...escrow.place(bundle.agreement),
     archive: toHex(release.archive_hash),
     holder: address,
-    reader: address,
   });
   for (const [i, { address, identity }] of custodians.entries()) {
     const opened = await openKeyPart(shares[i]!.sealed, identity, context(address));
@@ -169,12 +166,23 @@ test("evidence that was not deposited, or that does not open, is refused", async
   await assert.rejects(wrongKey, /does not open/);
 });
 
-test("without the issuer's key, the statement still has to match the deposit", async () => {
+test("without the issuer's key, a confirmed statement still has to match", async () => {
   const later = { url: setting.issuer.url, keys: async () => [] };
-  const verify = verifyEvidence(bundle.evidence, evidenceKey, genuine, later);
-  await assert.rejects(verify, UnknownKeyError);
-  const statement = await readStatement(bundle.evidence, evidenceKey, genuine);
-  assert.equal(statement.version, "1.4.2");
-  const { file, expected } = await forge({ statement: { agreement: 8 } });
-  await assert.rejects(readStatement(file, evidenceKey, expected), /another agreement/);
+  await assert.rejects(
+    verifyEvidence(bundle.evidence, evidenceKey, genuine, later),
+    /does not publish the key/,
+  );
+  const checked = await verifyConfirmed(bundle.evidence, evidenceKey, genuine, later);
+  assert.equal(checked.statement.version, "1.4.2");
+  assert.equal(checked.signatureChecked, false);
+  const changed = await forge({ statement: { agreement: 8 } });
+  await assert.rejects(
+    verifyConfirmed(changed.file, evidenceKey, changed.expected, later),
+    /another agreement/,
+  );
+  const forged = await forge({ issuer: await StandInIssuer.create() });
+  await assert.rejects(
+    verifyConfirmed(forged.file, evidenceKey, forged.expected, setting.issuer),
+    /signature is wrong/,
+  );
 });

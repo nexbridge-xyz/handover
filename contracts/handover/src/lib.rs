@@ -3,11 +3,11 @@
 //! A vendor's build server encrypts each release of the vendor's software and
 //! splits the key between the customer and a group of custodians. This contract
 //! holds the agreement: it stores the sealed parts of the key, pays the vendor
-//! when enough custodians have confirmed a deposit, and decides when the
-//! custodians may hand their shares to the customer.
+//! when enough custodians have confirmed a deposit, decides when the custodians
+//! may hand over their shares, and pays them for genuine ones.
 //!
-//! The contract cannot open anything. It records what each party did, and when
-//! the custodians are meant to act, and pays them for it.
+//! The contract cannot open anything, and it cannot stop custodians from giving
+//! their shares away early. All of them together still lack the customer's part.
 #![no_std]
 
 mod storage;
@@ -16,8 +16,8 @@ mod test;
 mod types;
 
 use soroban_sdk::{
-    contract, contractevent, contractimpl, token::TokenClient, xdr::ToXdr, Address, Bytes, BytesN,
-    Env, String, Vec,
+    contract, contractevent, contractimpl, token::TokenClient, vec, xdr::ToXdr, Address, Bytes,
+    BytesN, Env, String, Vec,
 };
 
 pub use types::*;
@@ -225,27 +225,22 @@ impl Handover {
         Ok(())
     }
 
-    /// Records a release that the vendor's build server encrypted and sealed.
-    /// `from` is the vendor, or a custodian that passes on what the build server
-    /// sent it. It counts for nothing until enough custodians confirm it.
-    /// Returns the deposit's number.
+    /// Records a release that the vendor's build server encrypted and sealed. The
+    /// custodian that passes it on has checked it, so this is its confirmation
+    /// too. Returns the deposit's number.
     pub fn deposit(
         env: Env,
-        from: Address,
+        custodian: Address,
         id: u32,
         release: Release,
         shares: Vec<Share>,
         customer_part: Sealed,
     ) -> Result<u32, Error> {
-        from.require_auth();
+        custodian.require_auth();
         let mut agreement = active(&env, id)?;
         let terms = &agreement.terms;
-        if from != terms.vendor && !terms.custodians.contains(&from) {
-            return Err(Error::NotADepositor);
-        }
-        if release.version.is_empty() || release.version.len() > MAX_TEXT_BYTES {
-            return Err(Error::InvalidText);
-        }
+        position_of(terms, &custodian)?;
+        check_text(&release.version)?;
         // Two custodians may pass on the same release at the same time. Comparing
         // only the archive would let one of them block it with a spoiled copy.
         let latest = storage::deposit(&env, id, agreement.deposits);
@@ -260,8 +255,8 @@ impl Handover {
         if shares.len() != terms.custodians.len() {
             return Err(Error::InvalidShares);
         }
-        for (custodian, share) in terms.custodians.iter().zip(shares.iter()) {
-            check_sealed(&env, &custodian, &share.sealed)?;
+        for (reader, share) in terms.custodians.iter().zip(shares.iter()) {
+            check_sealed(&env, &reader, &share.sealed)?;
         }
         check_sealed(&env, &terms.customer, &customer_part)?;
 
@@ -278,7 +273,7 @@ impl Handover {
             release,
             shares,
             customer_part,
-            confirmed: Vec::new(&env),
+            confirmed: vec![&env, custodian],
             deposited_at: env.ledger().timestamp(),
         };
         storage::set_deposit(&env, id, number, &deposit);
@@ -293,7 +288,7 @@ impl Handover {
     pub fn confirm(env: Env, custodian: Address, id: u32, number: u32) -> Result<(), Error> {
         custodian.require_auth();
         let mut agreement = active(&env, id)?;
-        check_custodian(&agreement.terms, &custodian)?;
+        position_of(&agreement.terms, &custodian)?;
         let mut deposit = storage::deposit(&env, id, number).ok_or(Error::WrongDeposit)?;
         if deposit.confirmed.contains(&custodian) {
             return Err(Error::AlreadyDone);
@@ -379,16 +374,17 @@ impl Handover {
         Ok(())
     }
 
-    /// Once the release is open, a custodian passes on its share of the deposit
-    /// that the customer wants, sealed to the customer. The first custodians, up
-    /// to the threshold, are paid. A custodian may send its share again, for
-    /// example after the customer replaced its key.
+    /// Once the release is open, a custodian publishes its share of the deposit
+    /// that the customer wants. The contract compares it with the commitment, so
+    /// that a wrong share is worth nothing. The source stays secret, because it
+    /// also takes the customer's part to open it. The first custodians, up to
+    /// the threshold, are paid.
     pub fn hand_over(
         env: Env,
         custodian: Address,
         id: u32,
         number: u32,
-        sealed: Sealed,
+        share: Bytes,
     ) -> Result<(), Error> {
         custodian.require_auth();
         let mut agreement = load(&env, id)?;
@@ -396,12 +392,16 @@ impl Handover {
             return Err(Error::ReleaseNotOpen);
         }
         let terms = &agreement.terms;
-        check_custodian(terms, &custodian)?;
+        let position = position_of(terms, &custodian)?;
         if number != agreement.requested {
             return Err(Error::WrongDeposit);
         }
-        check_sealed(&env, &terms.customer, &sealed)?;
-        storage::set_handed_share(&env, id, number, &custodian, &sealed);
+        let deposit = storage::deposit(&env, id, number).ok_or(Error::WrongDeposit)?;
+        let promised = deposit.shares.get(position).ok_or(Error::WrongShare)?;
+        if env.crypto().sha256(&share).to_bytes() != promised.commitment {
+            return Err(Error::WrongShare);
+        }
+        storage::set_handed_share(&env, id, number, &custodian, &share);
         HandedOver {
             id,
             custodian: custodian.clone(),
@@ -469,8 +469,8 @@ impl Handover {
         storage::deposit(&env, id, number)
     }
 
-    /// The share that a custodian passed on, sealed to the customer.
-    pub fn handed_share(env: Env, id: u32, number: u32, custodian: Address) -> Option<Sealed> {
+    /// The share that a custodian handed over.
+    pub fn handed_share(env: Env, id: u32, number: u32, custodian: Address) -> Option<Bytes> {
         storage::handed_share(&env, id, number, &custodian)
     }
 }
@@ -579,11 +579,10 @@ fn check_text(text: &String) -> Result<(), Error> {
     Ok(())
 }
 
-fn check_custodian(terms: &Terms, address: &Address) -> Result<(), Error> {
-    if !terms.custodians.contains(address) {
-        return Err(Error::NotACustodian);
-    }
-    Ok(())
+/// Position of a custodian in the terms, and of its share in every deposit.
+fn position_of(terms: &Terms, custodian: &Address) -> Result<u32, Error> {
+    let position = terms.custodians.first_index_of(custodian);
+    position.ok_or(Error::NotACustodian)
 }
 
 fn check_protected(env: &Env, id: u32, number: u32, terms: &Terms) -> Result<(), Error> {

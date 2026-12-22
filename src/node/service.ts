@@ -109,8 +109,14 @@ async function answer(
   }
   const isKept = hash !== undefined && (await custodian.files.has(hash));
   if (hash && request.method === "PUT") {
-    // Nobody can fill the disk: only an archive that GitHub vouched for may come.
-    if (!isKept && !custodian.expects(hash)) throw new HttpError(403, "This file is not expected");
+    // Nobody can fill the disk: only an archive that GitHub vouched for may come,
+    // and only once.
+    if (isKept) {
+      request.resume();
+      response.writeHead(200, HEADERS).end("Already kept");
+      return true;
+    }
+    if (!custodian.expects(hash)) throw new HttpError(403, "This file is not expected");
     await custodian.files.save(hash, limited(request, MAX_ARCHIVE_BYTES));
     response.writeHead(201, HEADERS).end("Kept");
     return true;

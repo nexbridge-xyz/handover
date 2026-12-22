@@ -3,11 +3,14 @@ extern crate std;
 use fips204::ml_dsa_65;
 use fips204::traits::{KeyGen, SerDes, Signer};
 use soroban_sdk::{
-    testutils::{Address as _, IssuerFlags, Ledger, StellarAssetContract},
+    testutils::{
+        storage::Persistent, Address as _, Events, IssuerFlags, Ledger, StellarAssetContract,
+    },
     token::{StellarAssetClient, TokenClient},
     vec, Address, Bytes, BytesN, Env, String, Vec,
 };
 
+use crate::storage::{DataKey, TTL_EXTEND_TO, TTL_THRESHOLD};
 use crate::*;
 
 const NOW: u64 = 1_800_000_000;
@@ -154,12 +157,19 @@ impl World {
         }
     }
 
+    /// What a custodian finds when it opens its sealed share.
+    fn share(&self, custodian: u32) -> Bytes {
+        Bytes::from_slice(&self.env, &[custodian as u8; 33])
+    }
+
     fn shares(&self) -> Vec<Share> {
-        let share = Share {
-            commitment: BytesN::from_array(&self.env, &[7; 32]),
-            sealed: self.sealed(1),
-        };
-        vec![&self.env, share.clone(), share.clone(), share]
+        let mut shares = Vec::new(&self.env);
+        for custodian in 0..self.custodians.len() {
+            let commitment = self.env.crypto().sha256(&self.share(custodian)).to_bytes();
+            let sealed = self.sealed(1);
+            shares.push_back(Share { commitment, sealed });
+        }
+        shares
     }
 
     /// Custodian 0 passes on an archive whose hash is this byte repeated.
@@ -178,17 +188,16 @@ impl World {
         self.client.confirm(&self.custodian(custodian), &1, &number);
     }
 
-    /// Makes deposit `number` and has custodians 0 and 1 confirm it.
+    /// Custodian 0 makes deposit `number`, and custodian 1 confirms it.
     fn protect(&self, number: u32) {
         assert_eq!(self.deposit(number as u8), number);
-        self.confirm(0, number);
         self.confirm(1, number);
     }
 
     fn hand_over(&self, custodian: u32, number: u32) {
-        let custodian = self.custodian(custodian);
+        let share = self.share(custodian);
         self.client
-            .hand_over(&custodian, &1, &number, &self.sealed(1));
+            .hand_over(&self.custodian(custodian), &1, &number, &share);
     }
 
     fn custodian(&self, index: u32) -> Address {
@@ -414,11 +423,44 @@ fn bad_terms_are_refused() {
 }
 
 #[test]
+fn the_limits_themselves_are_allowed() {
+    let world = World::new();
+    let longest = world.text(&"x".repeat(MAX_TEXT_BYTES as usize));
+    let mut terms = world.terms();
+    let mut profile = world.profile(1);
+    profile.service = longest.clone();
+    while terms.custodians.len() < MAX_CUSTODIANS {
+        let custodian = Address::generate(&world.env);
+        world.client.publish_profile(&custodian, &profile);
+        terms.custodians.push_back(custodian);
+    }
+    terms.threshold = MAX_CUSTODIANS;
+    terms.origin.workflow = longest.clone();
+    (terms.vendor_fee, terms.custodian_fee) = (0, 0);
+    (terms.fee_every, terms.check_in_every) = (MAX_PERIOD, MAX_PERIOD);
+    world.client.open(&terms, &0);
+    let (_, call) = &world.env.auths()[0];
+    assert!(call.sub_invocations.is_empty(), "there is nothing to pay");
+    world.client.accept(&1, &terms);
+
+    let mut release = world.release(1);
+    release.version = longest;
+    let mut part = world.sealed(1);
+    part.data = Bytes::from_slice(&world.env, &[1; MAX_SEALED_BYTES as usize]);
+    let mut shares = world.shares();
+    while shares.len() < MAX_CUSTODIANS {
+        shares.push_back(shares.get_unchecked(0));
+    }
+    let first = world.custodian(0);
+    world.client.deposit(&first, &1, &release, &shares, &part);
+}
+
+#[test]
 fn the_vendor_accepts_the_exact_terms_first() {
     let world = World::new();
     world.client.open(&world.terms(), &FUNDS);
     let deposit = world.client.try_deposit(
-        &world.vendor,
+        &world.custodian(0),
         &1,
         &world.release(1),
         &world.shares(),
@@ -447,7 +489,6 @@ fn the_vendor_accepts_the_exact_terms_first() {
 fn the_vendor_is_paid_when_enough_custodians_confirm() {
     let world = World::accepted();
     world.deposit(1);
-    world.confirm(0, 1);
     assert_eq!(world.balance(&world.vendor), 0);
     assert_eq!(world.stage(), Stage::AwaitingDeposit);
     world.confirm(2, 1);
@@ -514,10 +555,8 @@ fn deposits_can_be_confirmed_in_any_order() {
     let world = World::accepted();
     world.deposit(1);
     world.deposit(2);
-    world.confirm(0, 2);
     world.confirm(1, 2);
     assert_eq!(world.agreement().protected, 2);
-    world.confirm(0, 1);
     world.confirm(1, 1);
     assert_eq!(world.agreement().protected, 2);
     let first = world.client.get_deposit(&1, &1).unwrap();
@@ -535,8 +574,8 @@ fn bad_deposits_are_refused() {
     let shares = world.shares();
     let part = world.sealed(1);
     assert_eq!(
-        deposit(&world.customer, &release, &shares, &part),
-        Error::NotADepositor
+        deposit(&world.vendor, &release, &shares, &part),
+        Error::NotACustodian
     );
     let mut unnamed = release.clone();
     unnamed.version = world.text("");
@@ -578,7 +617,7 @@ fn passing_on_the_same_release_twice_makes_one_deposit() {
     let deposit = |release: &Release, shares: &Vec<Share>, part: &Sealed| {
         world
             .client
-            .try_deposit(&world.vendor, &1, release, shares, part)
+            .try_deposit(&world.custodian(1), &1, release, shares, part)
     };
     assert_eq!(world.deposit(1), 1);
     let again = deposit(&release, &shares, &part);
@@ -616,7 +655,7 @@ fn every_reader_needs_a_profile() {
     world.client.open(&terms, &FUNDS);
     world.client.accept(&1, &terms);
     let result = world.client.try_deposit(
-        &world.vendor,
+        &world.custodian(0),
         &1,
         &world.release(1),
         &world.shares(),
@@ -632,8 +671,10 @@ fn only_custodians_confirm_and_only_once() {
     assert_eq!(error!(confirm(&world.custodian(0))), Error::WrongDeposit);
     world.deposit(1);
     assert_eq!(error!(confirm(&world.customer)), Error::NotACustodian);
-    assert!(confirm(&world.custodian(0)).is_ok());
+    // Its deposit was its confirmation.
     assert_eq!(error!(confirm(&world.custodian(0))), Error::AlreadyDone);
+    assert!(confirm(&world.custodian(1)).is_ok());
+    assert_eq!(error!(confirm(&world.custodian(1))), Error::AlreadyDone);
 }
 
 // --- Releases ---
@@ -650,18 +691,13 @@ fn a_silent_vendor_leads_to_a_release() {
     assert_eq!(error!(request()), Error::AlreadyDone);
 
     world.wait(7 * DAY - 1);
-    let sealed = world.sealed(1);
-    let hand_over = || {
-        world
-            .client
-            .try_hand_over(&world.custodian(0), &1, &1, &sealed)
-    };
+    let (custodian, share) = (world.custodian(0), world.share(0));
+    let hand_over = || world.client.try_hand_over(&custodian, &1, &1, &share);
     assert_eq!(error!(hand_over()), Error::ReleaseNotOpen);
     world.wait(1);
     assert_eq!(world.stage(), Stage::Released);
     assert!(hand_over().is_ok());
-    let share = world.client.handed_share(&1, &1, &world.custodian(0));
-    assert_eq!(share, Some(sealed.clone()));
+    assert_eq!(world.client.handed_share(&1, &1, &custodian), Some(share));
 
     let late = world.client.try_check_in(&1);
     assert_eq!(error!(late), Error::AlreadyReleased);
@@ -689,7 +725,6 @@ fn a_check_in_cancels_a_request_and_a_deposit_does_not() {
 fn only_a_protected_deposit_is_released() {
     let world = World::accepted();
     world.deposit(1);
-    world.confirm(0, 1);
     world.wait(31 * DAY);
     let request = |number: u32| error!(world.client.try_request_release(&1, &number));
     let order = |number: u32| error!(world.client.try_order_release(&1, &number));
@@ -719,7 +754,7 @@ fn the_customer_chooses_the_version() {
 
     let too_new = world
         .client
-        .try_hand_over(&world.custodian(0), &1, &2, &world.sealed(1));
+        .try_hand_over(&world.custodian(0), &1, &2, &world.share(0));
     assert_eq!(error!(too_new), Error::WrongDeposit);
     world.hand_over(0, 1);
     world.hand_over(1, 1);
@@ -744,17 +779,26 @@ fn custodians_up_to_the_threshold_are_paid_for_a_release() {
     assert_eq!(world.balance(&world.custodian(0)), 2 * CUSTODIAN_FEE);
     assert_eq!(world.balance(&world.custodian(2)), CUSTODIAN_FEE);
     assert_eq!(world.balance(&world.custodian(1)), CUSTODIAN_FEE);
+}
 
+#[test]
+fn a_custodian_gets_nothing_for_a_wrong_share() {
+    let world = World::released();
     let hand_over =
-        |from: &Address, sealed: &Sealed| error!(world.client.try_hand_over(from, &1, &1, sealed));
+        |from: &Address, share: &Bytes| error!(world.client.try_hand_over(from, &1, &1, share));
+    let made_up = Bytes::from_slice(&world.env, &[42; 33]);
+    let custodian = world.custodian(2);
+    assert_eq!(hand_over(&custodian, &made_up), Error::WrongShare);
+    // Another custodian's share, which everyone can see once it is handed over.
+    assert_eq!(hand_over(&custodian, &world.share(0)), Error::WrongShare);
     assert_eq!(
-        hand_over(&world.vendor, &world.sealed(1)),
+        hand_over(&world.vendor, &world.share(0)),
         Error::NotACustodian
     );
-    assert_eq!(
-        hand_over(&world.custodian(0), &world.sealed(2)),
-        Error::KeyReplaced
-    );
+    assert_eq!(world.balance(&custodian), 0);
+    assert_eq!(world.client.handed_share(&1, &1, &custodian), None);
+    world.hand_over(2, 1);
+    assert_eq!(world.balance(&custodian), CUSTODIAN_FEE);
 }
 
 #[test]
@@ -779,7 +823,7 @@ fn closing_returns_all_the_money() {
     world.client.close(&1);
     assert_eq!(world.balance(&world.customer), 1_000);
     assert_eq!(world.stage(), Stage::Ended);
-    let confirm = world.client.try_confirm(&world.custodian(0), &1, &1);
+    let confirm = world.client.try_confirm(&world.custodian(1), &1, &1);
     assert_eq!(error!(confirm), Error::AgreementEnded);
     let again = world.client.try_close(&1);
     assert_eq!(error!(again), Error::AlreadyDone);
@@ -801,6 +845,7 @@ fn after_a_release_only_the_custodians_fees_stay() {
     assert_eq!(error!(world.client.try_close(&1)), Error::AlreadyReleased);
     assert_eq!(world.client.withdraw(&1), FUNDS - DEPOSIT_COST);
     assert_eq!(world.client.withdraw(&1), 0);
+    assert!(world.env.events().all().events().is_empty());
     let contract = &world.client.address;
     assert_eq!(world.balance(contract), RELEASE_RESERVE);
     world.hand_over(0, 1);
@@ -868,31 +913,67 @@ fn every_party_must_sign_its_own_calls() {
     assert_eq!(signer(), world.customer);
     world.hand_over(2, 1);
     assert_eq!(signer(), world.custodian(2));
+}
+
+#[test]
+fn a_check_in_keeps_the_protected_deposit_alive() {
+    let world = World::protected();
+    let ledgers_left = |key: &DataKey| {
+        world.env.as_contract(&world.client.address, || {
+            world.env.storage().persistent().get_ttl(key)
+        })
+    };
+    let (agreement, deposit) = (DataKey::Agreement(1), DataKey::Deposit(1, 1));
+    assert_eq!(ledgers_left(&deposit), TTL_EXTEND_TO);
+    let halfway = TTL_EXTEND_TO - TTL_THRESHOLD;
+    world.env.ledger().set_sequence_number(halfway + 1);
+    assert_eq!(ledgers_left(&deposit), TTL_THRESHOLD - 1);
+    world.client.check_in(&1);
+    assert_eq!(ledgers_left(&agreement), TTL_EXTEND_TO);
+    assert_eq!(ledgers_left(&deposit), TTL_EXTEND_TO);
+}
+
+/// The host refused the call, and not the contract with one of its errors.
+macro_rules! assert_unsigned {
+    ($($call:expr),+ $(,)?) => {
+        $(assert!(matches!($call, Err(Err(_))), stringify!($call));)+
+    };
+}
+
+#[test]
+fn nothing_happens_without_a_signature() {
+    let world = World::new();
+    world.client.open(&world.terms(), &FUNDS);
+    world.env.set_auths(&[]);
+    let client = &world.client;
+    assert_unsigned!(
+        client.try_accept(&1, &world.terms()),
+        client.try_open(&world.terms(), &0),
+        client.try_publish_profile(&world.vendor, &world.profile(1)),
+    );
+    assert!(!world.replace_profile(&world.customer, 2, &PqKey::new(1)));
 
     let world = World::protected();
     world.wait(31 * DAY);
     world.env.set_auths(&[]);
+    let (client, custodian) = (&world.client, world.custodian(2));
+    let (release, shares, part) = (world.release(2), world.shares(), world.sealed(1));
+    assert_unsigned!(
+        client.try_deposit(&custodian, &1, &release, &shares, &part),
+        client.try_confirm(&custodian, &1, &1),
+        client.try_fund(&world.customer, &1, &1),
+        client.try_check_in(&1),
+        client.try_request_release(&1, &1),
+        client.try_order_release(&1, &1),
+        client.try_withdraw(&1),
+        client.try_close(&1),
+    );
+
+    let world = World::released();
+    world.env.set_auths(&[]);
     let client = &world.client;
-    let (terms, sealed) = (world.terms(), world.sealed(1));
-    assert!(client.try_check_in(&1).is_err());
-    assert!(client.try_request_release(&1, &1).is_err());
-    assert!(client.try_order_release(&1, &1).is_err());
-    assert!(client.try_withdraw(&1).is_err());
-    assert!(client.try_close(&1).is_err());
-    assert!(client.try_confirm(&world.custodian(2), &1, &1).is_err());
-    assert!(client.try_open(&terms, &0).is_err());
-    assert!(client.try_fund(&world.customer, &1, &1).is_err());
-    assert!(client
-        .try_publish_profile(&world.vendor, &world.profile(1))
-        .is_err());
-    assert!(!world.replace_profile(&world.customer, 2, &PqKey::new(1)));
-    assert!(client
-        .try_deposit(
-            &world.vendor,
-            &1,
-            &world.release(2),
-            &world.shares(),
-            &sealed
-        )
-        .is_err());
+    assert_unsigned!(
+        client.try_hand_over(&world.custodian(2), &1, &1, &world.share(2)),
+        client.try_request_version(&1, &1),
+    );
 }

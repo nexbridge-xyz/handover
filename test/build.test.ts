@@ -30,7 +30,8 @@ async function newDirectory(files: Record<string, string | Uint8Array> = {}): Pr
 
 function build(source: string, recipe: Partial<Recipe>, runner?: typeof here) {
   const complete = { image: NODE_IMAGE, prepare: "", build: "true", artifact: "app", ...recipe };
-  return buildRelease(source, { version: "1", commit: "12".repeat(20), recipe: complete, runner });
+  const commit = "12".repeat(20);
+  return buildRelease(source, { version: "1", commit, run: "", recipe: complete, runner });
 }
 
 test("the example builds from its pack alone, and gives the same file again", async () => {
@@ -44,7 +45,7 @@ test("the example builds from its pack alone, and gives the same file again", as
   );
 });
 
-test("the contents tell written code, binaries and fetched files apart", async () => {
+test("the contents tell written code, binaries and prepared files apart", async () => {
   const source = await newDirectory({
     "src/main.c": "int main() {\n  return 0;\n}\n",
     "src/util.c": "\n",
@@ -52,7 +53,8 @@ test("the contents tell written code, binaries and fetched files apart", async (
     "lib/hidden.bin": Uint8Array.of(1, 0, 2),
   });
   await symlink("/etc/passwd", join(source, "link"));
-  const prepare = "mkdir vendor && echo ok > vendor/dependency.c";
+  // The second command puts something else in the place of a file that was committed.
+  const prepare = "mkdir vendor && echo ok > vendor/dependency.c; printf 'a\\0b' > src/util.c";
   const { contents } = await build(source, { prepare, build: "cp vendor/dependency.c app" }, here);
   assert.deepEqual(contents, {
     committed: {
@@ -61,7 +63,7 @@ test("the contents tell written code, binaries and fetched files apart", async (
       lines: { c: 4, other: 1 },
       binary: { files: 1, bytes: 3 },
     },
-    fetched: { files: 1, bytes: 3 },
+    prepared: { files: 2, bytes: 6, lines: { c: 1 }, binary: { files: 1, bytes: 3 } },
   });
 });
 
@@ -111,6 +113,6 @@ test("the container has no network and sees nothing else", { skip: !hasDocker },
   assert.deepEqual(lines, ["lo", "app", "main.txt", user, "0"]);
   await assert.rejects(
     build(source, { build: "wget -q -T 5 -O app https://registry.npmjs.org/" }),
-    /bad address/,
+    /^Error: `wget .*` failed with status 1$/,
   );
 });

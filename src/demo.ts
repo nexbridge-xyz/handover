@@ -18,6 +18,7 @@ const EXAMPLE = fileURLToPath(new URL("../examples/billing-engine", import.meta.
 const RELEASE = {
   version: "1.0.0",
   commit: "5ca1ab1e".repeat(5),
+  run: "none, because the demo builds on this computer",
   recipe: {
     image:
       "node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400",
@@ -31,9 +32,9 @@ const { values: options } = parseArgs({
   options: { docker: { type: "boolean" }, record: { type: "boolean" } },
 });
 const runner = options.docker ? inContainer : () => onThisComputer;
-const steps: Omit<Step, "scene">[] = [];
+const steps: Step[] = [];
 
-function print({ scene, ...step }: Step): void {
+function print(step: Step): void {
   steps.push(step);
   const { actor, chapter, refusal, text, transaction } = step;
   if (chapter) console.log(`\n${styleText("bold", chapter)}`);
@@ -69,7 +70,8 @@ console.log(`\nAgreement ${agreement} of ${TESTNET.explorerUrl}/contract/${contr
 if (options.record) {
   const recordedAt = new Date().toISOString();
   const evidence = { network: TESTNET.name, recordedAt, contract: contractId, agreement, steps };
-  const file = new URL("../docs/evidence.json", import.meta.url);
-  await writeFile(file, `${JSON.stringify(evidence, null, 2)}\n`);
+  // The web page plays this file, and has the source that was opened anyway.
+  const text = JSON.stringify(evidence, (key, value) => (key === "source" ? true : value), 2);
+  await writeFile(new URL("../docs/evidence.json", import.meta.url), `${text}\n`);
   console.log("Wrote docs/evidence.json");
 }

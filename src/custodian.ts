@@ -1,8 +1,6 @@
 // What a custodian does. Its service runs this without anyone's help.
-import { Buffer } from "buffer";
-
 import { sameBytes, sha256, toHex, type Bytes } from "./bytes";
-import { seal, VerificationError } from "./envelope";
+import { VerificationError } from "./envelope";
 import { ContractRefusal, Stage, type Deposit, type Escrow, type Terms } from "./escrow";
 import {
   GITHUB,
@@ -21,6 +19,7 @@ const PATIENCE = 20_000;
 
 /** Something that a custodian did, or refused to do. */
 export interface Deed {
+  /** Making a deposit also confirms it. */
   kind: "deposited" | "confirmed" | "handed over" | "refused";
   agreement: number;
   version: string;
@@ -36,9 +35,9 @@ export interface Deed {
 export function describeDeed({ kind, deposit, version }: Deed): string {
   switch (kind) {
     case "deposited":
-      return `puts release ${version} on the ledger as deposit ${deposit}`;
+      return `checks the statement and its own share, and puts release ${version} on the ledger as deposit ${deposit}`;
     case "confirmed":
-      return `checks the statement and its own share, and confirms deposit ${deposit}`;
+      return `checks its own share and the same statement, and confirms deposit ${deposit}`;
     case "handed over":
       return `hands its share of deposit ${deposit} over to the customer`;
     case "refused":
@@ -95,7 +94,7 @@ export class Custodian {
     this.received.set(toHex(sealed.release.archive_hash), { bundle, at: Date.now() });
   }
 
-  /** Whether an archive with this hash may be sent now. */
+  /** Whether a release with this archive has come and is not on the ledger yet. */
   expects(hash: string): boolean {
     return this.received.has(hash);
   }
@@ -193,24 +192,10 @@ export class Custodian {
 
   private async handOver(id: number): Promise<void> {
     const { requested: number, terms } = await this.escrow.agreement(id);
-    const { address } = this.escrow;
-    const { encryption_key } = await this.escrow.profile(terms.customer);
-    const keyId = await sha256(encryption_key);
-    const earlier = await this.escrow.handedShare(id, number, address);
-    if (earlier && sameBytes(earlier.key_id, keyId)) return;
+    if (await this.escrow.handedShare(id, number, this.escrow.address)) return;
     const deposit = await this.escrow.deposited(id, number);
     const { share } = await this.openShare(id, terms, deposit);
-    const context = {
-      ...this.escrow.place(id),
-      archive: toHex(deposit.release.archive_hash),
-      holder: address,
-      reader: terms.customer,
-    };
-    const sealed = {
-      key_id: Buffer.from(keyId),
-      data: Buffer.from(await seal(share, encryption_key, context)),
-    };
-    const { hash: transaction } = await this.escrow.handOver(id, number, sealed);
+    const { hash: transaction } = await this.escrow.handOver(id, number, share);
     const { version } = deposit.release;
     this.report({ kind: "handed over", agreement: id, version, deposit: number, transaction });
   }
@@ -240,7 +225,6 @@ export class Custodian {
       ...this.escrow.place(id),
       archive: toHex(release.archive_hash),
       holder: address,
-      reader: address,
     });
     if (!sameBytes(own.commitment, await sha256(share))) {
       throw new VerificationError("The share does not match its commitment");

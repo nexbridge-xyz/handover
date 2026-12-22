@@ -1,26 +1,17 @@
 // What the customer does: check that the software it runs is covered, and open
 // the source when the release has come.
-import { sameBytes, sha256, sha256Hex, toHex, type Bytes } from "./bytes";
-import { open, unlockArchive, type SealContext } from "./envelope";
+import { sha256Hex, toBase64, toHex, type Bytes } from "./bytes";
+import { unlockArchive } from "./envelope";
 import { isProtected, type Deposit, type Escrow, type Terms } from "./escrow";
-import {
-  GITHUB,
-  readStatement,
-  UnknownKeyError,
-  verifyEvidence,
-  type Issuer,
-  type Statement,
-} from "./evidence";
+import { GITHUB, type Issuer } from "./evidence";
 import type { Identity } from "./identity";
+import { checkProof, type Audit, type Proof } from "./proof";
 import { openKeyPart } from "./release";
 import { downloadFromAny, HTTP, type Transport } from "./transport";
 
-export interface Coverage {
+export interface Coverage extends Audit {
+  /** Of the deposit. */
   number: number;
-  deposit: Deposit;
-  statement: Statement;
-  /** False if the issuer no longer publishes the key that signed the statement. */
-  signatureChecked: boolean;
 }
 
 export class Customer {
@@ -35,13 +26,33 @@ export class Customer {
   async findDeposit(id: number, software: Uint8Array): Promise<Coverage | undefined> {
     const { deposits, terms } = await this.escrow.agreement(id);
     const hash = await sha256Hex(software);
+    const problems: string[] = [];
     for (let number = deposits; number > 0; number--) {
-      const deposit = await this.escrow.deposited(id, number);
-      if (!isProtected(deposit, terms)) continue;
-      const checked = await this.statement(id, terms, deposit);
-      if (checked.statement.artifact.sha256 === hash) return { number, deposit, ...checked };
+      if (!isProtected(await this.escrow.deposited(id, number), terms)) continue;
+      try {
+        const audit = await checkProof(this.escrow, await this.prove(id, number), this.issuer);
+        if (audit.statement.artifact.sha256 === hash) return { number, ...audit };
+      } catch (error) {
+        // Another deposit may still cover the file.
+        problems.push(`Deposit ${number} could not be checked: ${(error as Error).message}`);
+      }
     }
+    if (problems.length) throw new Error(problems.join("\n"));
     return undefined;
+  }
+
+  /** What an auditor needs to check a deposit. It shows nothing of the source. */
+  async prove(id: number, number: number): Promise<Proof> {
+    const { terms } = await this.escrow.agreement(id);
+    const deposit = await this.escrow.deposited(id, number);
+    const { evidenceKey } = await this.openOwnPart(id, terms, deposit);
+    const evidence = await this.download(terms, toHex(deposit.release.evidence_hash));
+    return {
+      agreement: id,
+      deposit: number,
+      evidence: toBase64(evidence),
+      evidence_key: toHex(evidenceKey),
+    };
   }
 
   /** Opens the requested deposit with the shares that have been handed over. */
@@ -49,10 +60,11 @@ export class Customer {
     const { requested: number, terms } = await this.escrow.agreement(id);
     if (!number) throw new Error("No release has been requested");
     const deposit = await this.escrow.deposited(id, number);
-    const handedShares = await Promise.all(
-      terms.custodians.map((custodian) => this.handedShare(id, number, terms, deposit, custodian)),
+    const handed = await Promise.all(
+      terms.custodians.map((custodian) => this.escrow.handedShare(id, number, custodian)),
     );
-    const shares = handedShares.filter((share) => share !== undefined);
+    // The contract has compared them with their commitments.
+    const shares = handed.filter((share) => share !== undefined);
     if (shares.length < terms.threshold) {
       throw new Error(`${shares.length} of the ${terms.threshold} shares it takes have arrived`);
     }
@@ -61,58 +73,10 @@ export class Customer {
     return unlockArchive(archive, shares, part);
   }
 
-  private async statement(
-    id: number,
-    terms: Terms,
-    deposit: Deposit,
-  ): Promise<{ statement: Statement; signatureChecked: boolean }> {
-    const { evidenceKey } = await this.openOwnPart(id, terms, deposit);
-    const file = await this.download(terms, toHex(deposit.release.evidence_hash));
-    const expected = {
-      place: this.escrow.place(id),
-      origin: terms.origin,
-      sealed: deposit,
-      time: Number(deposit.deposited_at),
-    };
-    try {
-      const statement = await verifyEvidence(file, evidenceKey, expected, this.issuer);
-      return { statement, signatureChecked: true };
-    } catch (error) {
-      if (!(error instanceof UnknownKeyError)) throw error;
-      const statement = await readStatement(file, evidenceKey, expected);
-      return { statement, signatureChecked: false };
-    }
-  }
-
-  /** A custodian that sent something else must not spoil the others' shares. */
-  private async handedShare(
-    id: number,
-    number: number,
-    terms: Terms,
-    deposit: Deposit,
-    custodian: string,
-  ): Promise<Bytes | undefined> {
-    const sealed = await this.escrow.handedShare(id, number, custodian);
-    if (!sealed) return undefined;
-    try {
-      const { secretKey } = await this.identity.encryptionKey(sealed.key_id);
-      const context = this.context(id, terms, deposit, custodian);
-      const share = await open(sealed.data, secretKey, context);
-      const { commitment } = deposit.shares[terms.custodians.indexOf(custodian)]!;
-      return sameBytes(commitment, await sha256(share)) ? share : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  private openOwnPart(id: number, terms: Terms, deposit: Deposit) {
-    const context = this.context(id, terms, deposit, terms.customer);
-    return openKeyPart(deposit.customer_part, this.identity, context);
-  }
-
-  private context(id: number, terms: Terms, deposit: Deposit, holder: string): SealContext {
-    const archive = toHex(deposit.release.archive_hash);
-    return { ...this.escrow.place(id), archive, holder, reader: terms.customer };
+  private openOwnPart(id: number, { customer }: Terms, { customer_part, release }: Deposit) {
+    const archive = toHex(release.archive_hash);
+    const context = { ...this.escrow.place(id), archive, holder: customer };
+    return openKeyPart(customer_part, this.identity, context);
   }
 
   private async download(terms: Terms, hash: string): Promise<Uint8Array> {

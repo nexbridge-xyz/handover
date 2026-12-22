@@ -1,99 +1,190 @@
 {
   "network": "testnet",
-  "recordedAt": "2026-12-22T04:10:14.006Z",
-  "contract": "CAHH7RVRGO6JSQB3XCZJZZBVFIK5V7K6OJVPMYU5OQAU3UOGAABSDEZV",
-  "agreement": 4,
+  "recordedAt": "2026-12-22T05:28:58.691Z",
+  "contract": "CDEGWJ27YILBPKFMXCFOZBHA4W6WYQ53KYDUJG7MV42BBPB3R4X4CYCM",
+  "agreement": 1,
   "steps": [
     {
-      "kind": "done",
-      "text": "The customer and three custodians published ML-KEM-768 + X25519 keys"
+      "actor": "Everyone",
+      "text": "has a new testnet account and has published post-quantum keys",
+      "chapter": "The agreement",
+      "scene": {
+        "vendor": "present"
+      }
     },
     {
-      "kind": "done",
-      "text": "The customer opened agreement 4 and paid in 1,000 XLM for maintenance",
-      "hash": "ecf04ba25eebefad59b832f0cb4d41c6783c904c5ac0e136570022121b765aa7"
+      "actor": "Customer",
+      "text": "opens agreement 1: 100 XLM to the vendor for source that builds",
+      "transaction": "0c086bf50b1e93ed6966a64800b0959073d603c4708e91b27e6fc33105d6b714"
     },
     {
-      "kind": "done",
-      "text": "The vendor encrypted release 1.0.0 and deposited three sealed shares",
-      "hash": "e7ad93fd21b2a0b0fc482e1555068c832643ec9a9faa5442f316b6ec5638dcbe"
+      "actor": "Vendor",
+      "text": "accepts these exact terms",
+      "transaction": "557901d048ccb9a345177e42f2cb72b8c57bd60d5e6e0aeb941219ca0be3d383"
     },
     {
-      "kind": "refused",
-      "text": "One custodian tries to open the source alone: These shares do not open this archive"
+      "actor": "Build server",
+      "text": "packs the source, then builds the software from that pack alone",
+      "chapter": "A release"
     },
     {
-      "kind": "done",
-      "text": "Custodian 1 checked its share and confirmed",
-      "hash": "737ee50b02216f9f1446b456aa241d00a31ab7bf3304a2b5cc6098967ba049a4"
+      "actor": "Build server",
+      "text": "encrypts the source, seals a part of the key to each custodian and one to the customer, and gets a signed statement of what it built",
+      "scene": {
+        "archive": "0bbe649d848da5238167a83c060bbf82c828e43af2a0595b15d17ee9dd76aa8ffe80a8292e613ba190c75df21565274b70fab9766cd7c75ba6b03f683adee21f0187f5e2ddfeb9ec2ae3fdd69e51a0f979f96f427312025dd5c1"
+      }
     },
     {
-      "kind": "done",
-      "text": "Custodian 2 confirmed, so the vendor was paid 100 XLM",
-      "hash": "4ce4c4f9cc33c359896f11e62686fa482ce322aa7b044feffda2090856845647"
+      "actor": "Build server",
+      "text": "sends everything to the custodians. It has no wallet and no secrets"
     },
     {
-      "kind": "done",
-      "text": "Custodian 3 confirmed too",
-      "hash": "7c8050c13889e244d7926efd4b9c807eac671f6440167c0ef68d5c0de0a63915"
+      "actor": "Custodian 1",
+      "text": "checks the statement and its own share, and puts release 1.0.0 on the ledger as deposit 1",
+      "transaction": "6c62cb6f15f63a05cb7c41bb3871b7b482e6f62210a29c55309a787c71987488",
+      "scene": {
+        "custodians": {
+          "Custodian 1": "confirmed",
+          "Custodian 2": "sealed",
+          "Custodian 3": "sealed"
+        }
+      }
     },
     {
-      "kind": "done",
-      "text": "The vendor checked in",
-      "hash": "33bd1f2679c0d588aff2eef25853044b43e0b807d9d61fcc7b8c674fe27853fe"
+      "actor": "Custodian 2",
+      "text": "checks its own share and the same statement, and confirms deposit 1",
+      "transaction": "084ea9ed0e13c81f12f06f2e93bc10b6f6c95417782bb5a96ee0326ed257d9d5",
+      "scene": {
+        "custodians": {
+          "Custodian 2": "confirmed"
+        }
+      }
     },
     {
-      "kind": "refused",
-      "text": "The customer asks for the source now: The vendor's next check-in is not overdue."
+      "actor": "Custodian 3",
+      "text": "checks its own share and the same statement, and confirms deposit 1",
+      "transaction": "c58e93592ebe4209eee3327ca9f9f67a69aa03c7b845a0e0ae71519775419dfe",
+      "scene": {
+        "custodians": {
+          "Custodian 3": "confirmed"
+        }
+      }
     },
     {
-      "kind": "done",
-      "text": "The vendor missed a check-in; the customer asked for the source",
-      "hash": "223f7046c973dc5df5ae871012c6b82e7bdd222ea5107a060a98135c0a9fd1de"
+      "actor": "Contract",
+      "text": "has paid the vendor 100 XLM upon the second confirmation",
+      "transaction": "084ea9ed0e13c81f12f06f2e93bc10b6f6c95417782bb5a96ee0326ed257d9d5"
     },
     {
-      "kind": "done",
-      "text": "The vendor answered in time, which cancelled the request",
-      "hash": "044f1775b5aa31a22231bec2f4c561d4788cb21b5aa07249be0f695cf4ad25cc"
+      "actor": "Customer",
+      "text": "checks the program that it runs: its source is in deposit 1, built from commit 5ca1ab1",
+      "chapter": "Can the customer rely on it?"
     },
     {
-      "kind": "done",
-      "text": "The vendor went silent again; the customer asked again",
-      "hash": "229cea8afbe9b035fbe473d59939f8caef9a939cde5a2e200e393d807ab99d8e"
+      "actor": "Customer",
+      "text": "checks a copy in which somebody changed the tax rate",
+      "refusal": "No deposit contains the source of this file"
     },
     {
-      "kind": "refused",
-      "text": "A custodian tries to hand over its share before the vendor's time to answer is up: The release is not open."
+      "actor": "Vendor",
+      "text": "tries to deposit an empty project, with a statement that it signed itself",
+      "refusal": "The token's signature is wrong"
     },
     {
-      "kind": "info",
-      "text": "No answer: the release is open"
+      "actor": "All custodians",
+      "text": "put their shares together to read the source behind the customer's back",
+      "refusal": "These parts of the key do not open this archive"
     },
     {
-      "kind": "refused",
-      "text": "The vendor tries to check in now: The release to the customer is already open."
+      "actor": "Vendor",
+      "text": "misses a check-in",
+      "chapter": "A false alarm",
+      "scene": {
+        "vendor": "silent"
+      }
     },
     {
-      "kind": "done",
-      "text": "Custodian 1 sealed its share to the customer",
-      "hash": "0f08943b7979e7a0bb448156b1e6e19d7ab752a5c8c51a6bdd50a24d18445e65"
+      "actor": "Customer",
+      "text": "asks for the source",
+      "transaction": "f363bad66bba907b1d82216d4ac4e4d2b072675eef486d435e770c507cab8862"
     },
     {
-      "kind": "refused",
-      "text": "The customer tries with one share: 1 of 2 shares have arrived"
+      "actor": "Vendor",
+      "text": "checks in, which cancels the request",
+      "transaction": "84458dcab937a74277e3bc883f33292fabe6a60d2fe1592257c84a2045622b36",
+      "scene": {
+        "vendor": "present"
+      }
     },
     {
-      "kind": "info",
-      "text": "Custodian 2 is unreachable"
+      "actor": "Vendor",
+      "text": "misses a check-in",
+      "chapter": "The vendor disappears",
+      "scene": {
+        "vendor": "silent"
+      }
     },
     {
-      "kind": "done",
-      "text": "Custodian 3 sealed its share to the customer",
-      "hash": "6eaed0eef5d10ad0ab3c189d4c88a9758f4dce4c398a1360625b00a0420ea71e"
+      "actor": "Customer",
+      "text": "asks again. The vendor has 20 seconds to answer, weeks in real life",
+      "transaction": "8fd3fe84b87fa96db5b40d21859f0b8298feb327c7685af3e10b981de8194359"
     },
     {
-      "kind": "done",
-      "text": "The customer opened release 1.0.0: identical to what the vendor deposited"
+      "actor": "Custodian 1",
+      "text": "goes offline",
+      "scene": {
+        "custodians": {
+          "Custodian 1": "unreachable"
+        }
+      }
+    },
+    {
+      "actor": "Contract",
+      "text": "opens the release, as the vendor did not answer",
+      "scene": {
+        "vendor": "gone"
+      }
+    },
+    {
+      "actor": "Vendor",
+      "text": "tries to stop it now",
+      "refusal": "The release to the customer is already open."
+    },
+    {
+      "actor": "Custodian 3",
+      "text": "asks to be paid for a share that it made up",
+      "refusal": "This is not the share that the deposit promises."
+    },
+    {
+      "actor": "Custodian 3",
+      "text": "hands its share of deposit 1 over to the customer",
+      "transaction": "a97483eac4c18b7957fc43e71846e3498ecf0fccad2d2cf04046bd21ad05feac",
+      "scene": {
+        "custodians": {
+          "Custodian 3": "handed over"
+        }
+      }
+    },
+    {
+      "actor": "Custodian 2",
+      "text": "hands its share of deposit 1 over to the customer",
+      "transaction": "b007a60b3b65ab378579debe67eccc88aee8b9b505696c3cd6e99554b7c808d8",
+      "scene": {
+        "custodians": {
+          "Custodian 2": "handed over"
+        }
+      }
+    },
+    {
+      "actor": "Customer",
+      "text": "opens the source with its own part of the key and two shares",
+      "scene": {
+        "source": true
+      }
+    },
+    {
+      "actor": "Customer",
+      "text": "builds it and gets the very program that it runs, SHA-256 9a55889e662d4230…"
     }
   ]
 }

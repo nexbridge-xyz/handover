@@ -29,21 +29,20 @@ export interface Recipe {
   artifact: string;
 }
 
+/** Some files of the archive, described for people who may not read them. */
 export interface FileSummary {
   files: number;
   bytes: number;
+  /** Lines of text by file extension. */
+  lines: Record<string, number>;
+  binary: { files: number; bytes: number };
 }
 
-/** What is in the archive, for people who may not read it. */
 export interface Contents {
   /** Files of the vendor's commit. */
-  committed: FileSummary & {
-    /** Lines of text by file extension. */
-    lines: Record<string, number>;
-    binary: FileSummary;
-  };
-  /** Files that `prepare` added, such as dependencies. */
-  fetched: FileSummary;
+  committed: FileSummary;
+  /** Files that `prepare` added or changed, such as dependencies. */
+  prepared: FileSummary;
 }
 
 export interface Statement {
@@ -57,6 +56,8 @@ export interface Statement {
   /** Covers every sealed part of the key: see `sealedHash`. */
   sealed: string;
   commit: string;
+  /** The page of the run on GitHub, which shows the log. */
+  run: string;
   recipe: Recipe;
   artifact: { sha256: string; bytes: number };
   contents: Contents;
@@ -130,22 +131,35 @@ export async function verifyEvidence(
   return matchingStatement(text, expected);
 }
 
+export interface Checked {
+  statement: Statement;
+  /** False if the issuer no longer publishes the key that signed the statement. */
+  signatureChecked: boolean;
+}
+
 /**
- * The same without GitHub's signature. For the customer, years later, when
- * GitHub no longer publishes the key: the custodians checked the signature
- * before they confirmed the deposit.
+ * The same for a deposit that enough custodians have confirmed, even years
+ * later. If GitHub has replaced its key by then, their word has to do: they
+ * checked the signature before they confirmed.
  */
-export async function readStatement(
+export async function verifyConfirmed(
   file: Uint8Array,
   key: Uint8Array,
   expected: Expected,
-): Promise<Statement> {
-  const { text } = await openEvidence(file, key, expected);
-  return matchingStatement(text, expected);
+  issuer: Issuer,
+): Promise<Checked> {
+  try {
+    const statement = await verifyEvidence(file, key, expected, issuer);
+    return { statement, signatureChecked: true };
+  } catch (error) {
+    if (!(error instanceof UnknownKeyError)) throw error;
+    const { text } = await openEvidence(file, key, expected);
+    return { statement: await matchingStatement(text, expected), signatureChecked: false };
+  }
 }
 
 /** The issuer does not publish the key that signed a token, or no longer. */
-export class UnknownKeyError extends VerificationError {}
+class UnknownKeyError extends VerificationError {}
 
 async function openEvidence(
   file: Uint8Array,

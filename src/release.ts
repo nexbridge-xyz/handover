@@ -30,6 +30,7 @@ const BUNDLE_FORMAT = "handover bundle v1";
 export interface Build {
   version: string;
   commit: string;
+  run: string;
   recipe: Recipe;
   contents: Contents;
   /** The packed source that the software was built from. */
@@ -63,7 +64,7 @@ export async function sealRelease(
   // Everyone who gets a part of the key can also read the evidence.
   const sealPart = async (part: Bytes, holder: string): Promise<Sealed> => {
     const { encryption_key } = await escrow.profile(holder);
-    const context = { ...place, archive: toHex(archiveHash), holder, reader: holder };
+    const context = { ...place, archive: toHex(archiveHash), holder };
     return {
       key_id: Buffer.from(await sha256(encryption_key)),
       data: Buffer.from(await seal(concat(part, evidenceKey), encryption_key, context)),
@@ -91,6 +92,7 @@ export async function sealRelease(
     archive: toHex(archiveHash),
     sealed: await sealedHash({ release, shares, customer_part }),
     commit: build.commit,
+    run: build.run,
     recipe: build.recipe,
     artifact: { sha256: toHex(await sha256(build.software)), bytes: build.software.length },
     contents: build.contents,

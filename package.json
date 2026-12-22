@@ -11,6 +11,7 @@
     "demo": "tsx src/demo.ts",
     "handover": "tsx src/cli/main.ts",
     "deposit": "tsx src/node/action.ts",
+    "verify": "tsx src/verify.ts",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "web": "vite web",

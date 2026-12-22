@@ -14,7 +14,7 @@ on:
   workflow_call:
     inputs:
       agreement:
-        description: Number of the agreement
+        description: Number of the agreement. One job for each, in a matrix, if there are several
         type: number
         required: true
       version:
@@ -87,11 +87,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: software
+          name: software-${{ inputs.agreement }}
           path: output/software
       - name: Keep the sealed deposit
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: handover-deposit
+          name: handover-deposit-${{ inputs.agreement }}
           path: output/deposit

@@ -1,12 +1,14 @@
 // Packs a release and builds it from the pack alone, without a network. If that
 // works for the vendor's build server, it works for the customer later.
-import { exec, execFile } from "node:child_process";
+import { exec, spawn } from "node:child_process";
+import { once } from "node:events";
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 
-import type { Contents, FileSummary, Recipe } from "../evidence";
+import { sha256Hex } from "../bytes";
+import type { FileSummary, Recipe } from "../evidence";
 import type { Build } from "../release";
 
 /** Runs a shell command in a directory. */
@@ -25,8 +27,7 @@ export function inContainer(image: string): Run {
   }
   return async (directory, command, network) => {
     const { uid, gid } = userInfo();
-    await run("docker", [
-      "run",
+    const args = [
       "--rm",
       ...(network ? [] : ["--network=none"]),
       "--cap-drop=ALL",
@@ -35,11 +36,8 @@ export function inContainer(image: string): Run {
       "--env=HOME=/tmp",
       `--volume=${directory}:/src`,
       "--workdir=/src",
-      image,
-      "sh",
-      "-c",
-      command,
-    ]);
+    ];
+    await run("docker", ["run", ...args, image, "sh", "-c", command], command);
   };
 }
 
@@ -51,6 +49,8 @@ export const onThisComputer: Run = async (directory, command) => {
 export interface ReleaseOptions {
   version: string;
   commit: string;
+  /** The page of the run on GitHub. */
+  run: string;
   recipe: Recipe;
   /** Finds a way to run commands in the recipe's image. */
   runner?: (image: string) => Run;
@@ -63,10 +63,10 @@ export function buildRelease(source: string, options: ReleaseOptions): Promise<B
     const pack = join(temporary, "pack");
     const copy = join(pack, "source");
     await cp(source, copy, { recursive: true, verbatimSymlinks: true });
-    const committed = await listFiles(copy);
-    const summary = await summarize(copy, committed);
+    const committed = await readFiles(copy);
     if (recipe.prepare) await runner(recipe.image)(copy, recipe.prepare, true);
-    const fetched = (await listFiles(copy)).filter((path) => !committed.includes(path));
+    const isNew = ({ path, hash }: PackedFile) => committed.get(path)?.hash !== hash;
+    const prepared = [...(await readFiles(copy)).values()].filter(isNew);
 
     await writeFile(join(pack, "recipe.json"), `${JSON.stringify({ version, commit, ...recipe }, null, 2)}\n`);
     const archive = join(temporary, "source.tar.gz");
@@ -75,8 +75,9 @@ export function buildRelease(source: string, options: ReleaseOptions): Promise<B
     return {
       version,
       commit,
+      run: options.run,
       recipe,
-      contents: { committed: summary, fetched: await measure(copy, fetched) },
+      contents: { committed: summarize(committed.values()), prepared: summarize(prepared) },
       source: packed,
       software: await buildFromPack(packed, runner),
     };
@@ -112,35 +113,42 @@ async function readArtifact(source: string, path: string): Promise<Uint8Array> {
   return readFile(file);
 }
 
-async function summarize(directory: string, paths: string[]): Promise<Contents["committed"]> {
-  const summary = { ...(await measure(directory, paths)), lines: {} as Record<string, number> };
-  const binary = { files: 0, bytes: 0 };
-  for (const path of paths) {
-    const content = await readFile(join(directory, path));
-    if (content.subarray(0, 8_000).includes(0)) {
-      binary.files++;
-      binary.bytes += content.length;
-    } else {
-      const extension = extname(path).slice(1) || "other";
-      const lines = content.toString("latin1").split("\n").length - 1;
-      summary.lines[extension] = (summary.lines[extension] ?? 0) + lines;
-    }
-  }
-  return { ...summary, binary };
-}
-
-async function measure(directory: string, paths: string[]): Promise<FileSummary> {
-  let bytes = 0;
-  for (const path of paths) bytes += (await lstat(join(directory, path))).size;
-  return { files: paths.length, bytes };
+interface PackedFile {
+  path: string;
+  hash: string;
+  bytes: number;
+  /** Undefined if the file is not text. */
+  lines?: number;
 }
 
 /** Regular files only: no links, and nothing that would block when it is read. */
-async function listFiles(directory: string): Promise<string[]> {
-  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
-  return entries
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative(directory, join(entry.parentPath, entry.name)));
+async function readFiles(directory: string): Promise<Map<string, PackedFile>> {
+  const files = new Map<string, PackedFile>();
+  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = join(entry.parentPath, entry.name);
+    const [path, content] = [relative(directory, file), await readFile(file)];
+    const isText = !content.subarray(0, 8_000).includes(0);
+    const lines = isText ? content.toString("latin1").split("\n").length - 1 : undefined;
+    files.set(path, { path, hash: await sha256Hex(content), bytes: content.length, lines });
+  }
+  return files;
+}
+
+function summarize(files: Iterable<PackedFile>): FileSummary {
+  const summary: FileSummary = { files: 0, bytes: 0, lines: {}, binary: { files: 0, bytes: 0 } };
+  for (const { path, bytes, lines } of files) {
+    summary.files++;
+    summary.bytes += bytes;
+    if (lines === undefined) {
+      summary.binary.files++;
+      summary.binary.bytes += bytes;
+    } else {
+      const extension = extname(path).slice(1) || "other";
+      summary.lines[extension] = (summary.lines[extension] ?? 0) + lines;
+    }
+  }
+  return summary;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -159,8 +167,11 @@ async function inTemporaryDirectory<T>(use: (directory: string) => Promise<T>): 
   }
 }
 
-async function run(program: string, args: string[]): Promise<void> {
+/** Lets the program write to this one's output, where the vendor sees what went wrong. */
+async function run(program: string, args: string[], name = program): Promise<void> {
   // macOS would otherwise add its own files to the archive.
   const env = { ...process.env, COPYFILE_DISABLE: "1" };
-  await promisify(execFile)(program, args, { env, maxBuffer: 64 * 1024 * 1024 });
+  const child = spawn(program, args, { env, stdio: ["ignore", "inherit", "inherit"] });
+  const [status] = await once(child, "exit");
+  if (status !== 0) throw new Error(`\`${name}\` failed with status ${status}`);
 }

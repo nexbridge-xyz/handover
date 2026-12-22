@@ -8,7 +8,7 @@
 //
 // The AES key and nonce of a sealed message come from HKDF-SHA256 over the
 // X-Wing secret, with its context as `info`. A message that is moved to another
-// agreement, archive, holder or reader therefore does not open.
+// agreement, archive or holder therefore does not open.
 import { ml_kem768_x25519 as xwing } from "@noble/post-quantum/hybrid.js";
 import { combine, split } from "shamir-secret-sharing";
 
@@ -38,10 +38,8 @@ export interface AgreementPlace {
 export interface SealContext extends AgreementPlace {
   /** SHA-256 of the encrypted archive, in hex. */
   archive: string;
-  /** Whose part of the archive key this is. */
+  /** Address of the party whose part of the archive key this is. */
   holder: string;
-  /** The address it is sealed to: the holder, or later the customer. */
-  reader: string;
 }
 
 export interface LockedArchive {
@@ -134,13 +132,12 @@ function archiveKey(custodiansSecret: Uint8Array, customerPart: Uint8Array): Pro
 
 async function sealingKey(secret: Uint8Array, context: SealContext) {
   const info = JSON.stringify([
-    "handover seal v2",
+    "handover seal v3",
     context.networkPassphrase,
     context.contractId,
     context.agreement,
     context.archive,
     context.holder,
-    context.reader,
   ]);
   const material = await hkdf(secret, info, 32 + NONCE_BYTES);
   return { key: await importAesKey(material.subarray(0, 32)), iv: material.subarray(32) };

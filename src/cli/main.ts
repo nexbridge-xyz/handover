@@ -7,8 +7,8 @@ import { parseArgs } from "node:util";
 import { Keypair } from "@stellar/stellar-sdk";
 
 import { sha256Hex, toHex } from "../bytes";
-import { Custodian, describeDeed, type Deed } from "../custodian";
-import { Customer, type Coverage } from "../customer";
+import { Custodian, describeDeed } from "../custodian";
+import { Customer } from "../customer";
 import { duties } from "../duties";
 import { Escrow, Stage, type Terms } from "../escrow";
 import { Identity } from "../identity";
@@ -17,6 +17,7 @@ import { buildFromPack } from "../node/build";
 import { deployContract } from "../node/deploy";
 import { startService } from "../node/service";
 import { DiskStore } from "../node/store";
+import { checkProof, type Audit, type Proof } from "../proof";
 import { decodeBundle } from "../release";
 import { parseTerms } from "../terms";
 
@@ -71,7 +72,8 @@ const COMMANDS: Record<string, Record<string, Command>> = {
       usage: "<agreement> [days]",
       about: "fail if somebody has to act within 7 (or other) days; for a scheduled job",
       async run(id, days = "7") {
-        const urgent = await listDuties(number(id), Number(days));
+        const now = Math.floor(Date.now() / 1000);
+        const urgent = await listDuties(number(id), now + Number(days) * 86_400);
         console.log(urgent.length ? urgent.join("\n") : `Nothing is due within ${days} days`);
         if (urgent.length) process.exitCode = 1;
       },
@@ -101,7 +103,16 @@ const COMMANDS: Record<string, Record<string, Command>> = {
         if (!coverage) {
           throw new Error(`The source of ${file} (${await sha256Hex(software)}) is not in escrow`);
         }
-        showCoverage(file!, coverage);
+        showAudit(coverage.number, coverage);
+      },
+    },
+    prove: {
+      usage: "<agreement> <deposit> <proof.json>",
+      about: "write a proof for your auditor, which shows nothing of the source",
+      async run(id, deposit, output) {
+        const proof = await (await customer()).prove(number(id), number(deposit));
+        await writeFile(output!, `${JSON.stringify(proof, null, 2)}\n`, { flag: "wx" });
+        console.log(`Wrote ${output}. Whoever has it can read what the build server stated.`);
       },
     },
     request: {
@@ -172,20 +183,18 @@ const COMMANDS: Record<string, Record<string, Command>> = {
     },
     import: {
       usage: "<folder>",
-      about: "take a release by hand: the workflow's artifact `handover-deposit`",
+      about: "take a release by hand: the workflow's artifact `handover-deposit-…`",
       async run(folder) {
         const bundle = decodeBundle(await readFile(join(folder!, "bundle.json"), "utf8"));
         const { agreement, sealed } = bundle;
-        let isSettled = false;
-        const self = await custodian([agreement], ({ kind }) => {
-          isSettled = kind === "confirmed" || kind === "refused";
-        });
+        const self = await custodian([agreement]);
         await self.receive(bundle);
-        const archive = await readFile(join(folder!, "archive"));
-        await self.files.save(toHex(sealed.release.archive_hash), [archive]);
-        while (!isSettled) {
+        const hash = toHex(sealed.release.archive_hash);
+        await self.files.save(hash, [await readFile(join(folder!, "archive"))]);
+        log("It is genuine. The custodians take turns to deposit it, which can take a minute");
+        while (self.expects(hash)) {
           await self.tend(agreement);
-          if (!isSettled) await new Promise((resolve) => setTimeout(resolve, 5_000));
+          if (self.expects(hash)) await new Promise((resolve) => setTimeout(resolve, 5_000));
         }
       },
     },
@@ -198,6 +207,19 @@ const COMMANDS: Record<string, Record<string, Command>> = {
     },
   },
   Anyone: {
+    audit: {
+      usage: "<proof.json> [file]",
+      about: "check a customer's proof, and that it covers this very file",
+      async run(path, file) {
+        const proof: Proof = JSON.parse(await readFile(path!, "utf8"));
+        const audit = await checkProof(readOnly(), proof);
+        const { sha256 } = audit.statement.artifact;
+        if (file && (await sha256Hex(await readFile(file))) !== sha256) {
+          throw new Error(`Deposit ${proof.deposit} is for another file, with SHA-256 ${sha256}`);
+        }
+        showAudit(proof.deposit, audit);
+      },
+    },
     deploy: {
       usage: "",
       about: "put a new copy of the contract on testnet",
@@ -270,10 +292,7 @@ async function customer(): Promise<Customer> {
   return new Customer(readOnly(), await loadIdentity());
 }
 
-async function custodian(
-  agreements: number[],
-  onDeed: (deed: Deed) => void = () => {},
-): Promise<Custodian> {
+async function custodian(agreements: number[]): Promise<Custodian> {
   return new Custodian({
     escrow: signed(),
     identity: await loadIdentity(),
@@ -284,7 +303,6 @@ async function custodian(
       log(`Agreement ${agreement}: ${describeDeed(deed)}`);
       if (reason) log(`  Refused: ${reason}`);
       if (transaction) log(`  ${network.explorerUrl}/tx/${transaction}`);
-      onDeed(deed);
     },
   });
 }
@@ -303,13 +321,12 @@ function date(seconds: bigint): string {
   return seconds ? `${new Date(Number(seconds) * 1000).toISOString().slice(0, 16)}Z` : "never";
 }
 
-async function listDuties(id: number, days: number): Promise<string[]> {
+/** What has to be done until a Unix time. */
+async function listDuties(id: number, until = Infinity): Promise<string[]> {
   const escrow = readOnly();
   const [agreement, stage] = await Promise.all([escrow.agreement(id), escrow.stage(id)]);
-  const now = BigInt(Math.floor(Date.now() / 1000));
-  const limit = now + BigInt(Math.round(days * 86_400));
-  return duties(agreement, stage, now)
-    .filter(({ by }) => by <= limit)
+  return duties(agreement, stage, BigInt(Math.floor(Date.now() / 1000)))
+    .filter(({ by }) => Number(by) <= until)
     .map(({ who, what, by }) => `By ${date(by)} the ${who} has to ${what}`);
 }
 
@@ -333,20 +350,27 @@ async function showStatus(id: number): Promise<void> {
     Ends: date(terms.ends_at),
   };
   for (const [name, value] of Object.entries(rows)) console.log(`${name.padEnd(13)} ${value}`);
-  for (const duty of await listDuties(id, Infinity)) console.log(duty);
+  for (const duty of await listDuties(id)) console.log(duty);
 }
 
-function showCoverage(file: string, { deposit, number, signatureChecked, statement }: Coverage) {
-  const { commit, contents, recipe, version } = statement;
-  const { committed, fetched } = contents;
+function showAudit(number: number, { deposit, signatureChecked, statement }: Audit): void {
+  const { artifact, commit, contents, recipe, run, version } = statement;
+  const { committed, prepared } = contents;
   const lines = Object.entries(committed.lines).map(([type, count]) => `${count} of ${type}`);
-  console.log(`The source of ${basename(file)} is in escrow.
-  Release    ${version}, deposit ${number}, from ${date(deposit.deposited_at)}
-  Confirmed  by ${deposit.confirmed.length} custodians
-  Built      from commit ${commit} with \`${recipe.build}\` in ${recipe.image}
-  Written    ${committed.files} files: ${lines.join(", ")} lines, ${committed.binary.files} binary files
-  Fetched    ${fetched.files} files${recipe.prepare && ` with \`${recipe.prepare}\``}
-  Signature  ${signatureChecked ? "GitHub's, checked now" : "checked by the custodians; GitHub no longer publishes the key"}`);
+  const rows = {
+    Software: `${basename(recipe.artifact)} ${version}, SHA-256 ${artifact.sha256}`,
+    "In escrow": `as deposit ${number} since ${date(deposit.deposited_at)}, confirmed by ${deposit.confirmed.length} custodians`,
+    Built: `with \`${recipe.build}\` and no network, in ${recipe.image}`,
+    "From commit": `${commit}: ${committed.files} files with ${lines.join(", ")} lines, ${committed.binary.files} binary files`,
+    Prepared: recipe.prepare
+      ? `with \`${recipe.prepare}\`: ${prepared.files} files, ${prepared.binary.files} of them binary`
+      : "nothing",
+    Log: run,
+    Signature: signatureChecked
+      ? "GitHub's, checked now"
+      : "checked by the custodians; GitHub no longer publishes the key",
+  };
+  for (const [name, value] of Object.entries(rows)) console.log(`${name.padEnd(12)} ${value}`);
 }
 
 try {

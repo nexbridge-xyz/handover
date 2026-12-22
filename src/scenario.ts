@@ -5,11 +5,12 @@ import { Asset, Keypair, nativeToScVal, rpc, scValToNative } from "@stellar/stel
 import { randomBytes, sameBytes, sha256Hex, toHex } from "./bytes";
 import { Custodian, describeDeed, type Deed } from "./custodian";
 import { Customer } from "./customer";
-import { unlockArchive } from "./envelope";
+import { SHARE_BYTES, unlockArchive } from "./envelope";
 import { Escrow, Stage, type Terms } from "./escrow";
 import { MemoryStore } from "./files";
 import { Identity } from "./identity";
 import type { Network } from "./networks";
+import { checkProof } from "./proof";
 import { openKeyPart, sealRelease, type Build } from "./release";
 import { StandInIssuer } from "./stand-in";
 import type { Transport } from "./transport";
@@ -32,8 +33,10 @@ export interface Scene {
   vendor?: "present" | "silent" | "gone";
   /** By name. */
   custodians?: Record<string, "sealed" | "confirmed" | "unreachable" | "handed over">;
-  /** What the custodians keep, and later what the customer opens. */
-  file?: { isOpen: boolean; content: Uint8Array };
+  /** The start of the encrypted archive that the custodians keep, in hex. */
+  archive?: string;
+  /** What the customer has opened. */
+  source?: Uint8Array;
 }
 
 /** What a computer and a web page do differently. */
@@ -59,6 +62,7 @@ const VENDOR_FEE = 100n * XLM;
 const CHECK_IN_EVERY = 20n;
 const ANSWER_PERIOD = 20n;
 const DAY = 86_400n;
+const NAMES = ["Custodian 1", "Custodian 2", "Custodian 3"] as const;
 /** Stands for the published workflow at the commit that the parties agreed on. */
 const WORKFLOW = `stand-in/handover/.github/workflows/deposit.yml@${"0".repeat(40)}`;
 
@@ -93,7 +97,7 @@ export async function runScenario(
       transport,
       report: (deed) => {
         deeds.push(deed);
-        report(name, ...sceneOf(name, deed));
+        report(name, ...stepOf(name, deed));
       },
     });
     const service = await theatre.serve(program, name);
@@ -104,14 +108,14 @@ export async function runScenario(
     newParty(),
     newParty(),
     newParty(),
-    newCustodian("Custodian 1"),
-    newCustodian("Custodian 2"),
-    newCustodian("Custodian 3"),
+    newCustodian(NAMES[0]),
+    newCustodian(NAMES[1]),
+    newCustodian(NAMES[2]),
   ]);
   const custodians = [first, second, third];
-  /** Waits until this many custodians have reported something. */
-  const deedsOf = (kind: Deed["kind"], count: number) =>
-    until(async () => deeds.filter((deed) => deed.kind === kind).length === count);
+  /** Waits until the custodians have done this so many times. */
+  const deedsOf = (kinds: Deed["kind"][], count: number) =>
+    until(async () => deeds.filter(({ kind }) => kinds.includes(kind)).length === count);
   await customer.escrow.publishProfile(customer.identity);
   const reader = new Customer(customer.escrow, customer.identity, issuer, transport);
 
@@ -155,14 +159,14 @@ export async function runScenario(
       "Build server",
       "encrypts the source, seals a part of the key to each custodian and one to the customer, " +
         "and gets a signed statement of what it built",
-      { scene: { file: { isOpen: false, content: archive } } },
+      { scene: { archive: toHex(archive.slice(0, 90)) } },
     );
     for (const { program, service } of custodians) {
       program.agreements.add(id);
       await transport.send(service.address, bundle, archive);
     }
     report("Build server", "sends everything to the custodians. It has no wallet and no secrets");
-    await deedsOf("confirmed", 3);
+    await deedsOf(["deposited", "confirmed"], 3);
     const { paid, transaction } = await findPayment(server, contractId, id);
     report("Contract", `has paid the vendor ${paid / XLM} XLM upon the second confirmation`, {
       transaction,
@@ -175,6 +179,13 @@ export async function runScenario(
       `checks the program that it runs: its source is in deposit ${number}, ` +
         `built from commit ${statement.commit.slice(0, 7)}`,
       { chapter: "Can the customer rely on it?" },
+    );
+    const audit = await checkProof(vendor.escrow, await reader.prove(id, number), issuer);
+    report(
+      "Auditor",
+      `checks the customer's proof of this: ${audit.deposit.confirmed.length} custodians confirmed ` +
+        `it, and ${audit.statement.contents.committed.files} files build the program. ` +
+        "The auditor cannot read them",
     );
     const changed = new TextDecoder().decode(build.software).replace("standard: 10", "standard: 12");
     if ((await reader.findDeposit(id, new TextEncoder().encode(changed))) !== undefined) {
@@ -196,7 +207,7 @@ export async function runScenario(
     const parts = await Promise.all(
       custodians.map(async ({ address, identity }, i) => {
         const hash = toHex(bundle.sealed.release.archive_hash);
-        const context = { ...vendor.escrow.place(id), archive: hash, holder: address, reader: address };
+        const context = { ...vendor.escrow.place(id), archive: hash, holder: address };
         return (await openKeyPart(bundle.sealed.shares[i]!.sealed, identity, context)).part;
       }),
     );
@@ -233,10 +244,15 @@ export async function runScenario(
       scene: { vendor: "gone" },
     });
     await refused("Vendor", "tries to stop it now", vendor.escrow.checkIn(id));
-    await deedsOf("handed over", 2);
+    await refused(
+      "Custodian 3",
+      "asks to be paid for a share that it made up",
+      third.escrow.handOver(id, 1, randomBytes(SHARE_BYTES)),
+    );
+    await deedsOf(["handed over"], 2);
     const source = await reader.recover(id);
     report("Customer", "opens the source with its own part of the key and two shares", {
-      scene: { file: { isOpen: true, content: source } },
+      scene: { source },
     });
     const rebuilt = await theatre.rebuild(source);
     if (!sameBytes(rebuilt, build.software)) throw new Error("The rebuilt software is different");
@@ -251,10 +267,15 @@ export async function runScenario(
 }
 
 /** What a custodian did, as the rest of a step. */
-function sceneOf(name: string, deed: Deed): [string, Partial<Step>] {
-  const states = { deposited: "sealed", confirmed: "confirmed", "handed over": "handed over" } as const;
+function stepOf(name: string, deed: Deed): [string, Partial<Step>] {
   const { kind, reason, transaction } = deed;
-  const scene = kind === "refused" ? undefined : { custodians: { [name]: states[kind] } };
+  const scene: Scene = {};
+  if (kind === "confirmed" || kind === "handed over") scene.custodians = { [name]: kind };
+  if (kind === "deposited") {
+    // It gives every custodian its share.
+    const holding = Object.fromEntries(NAMES.map((holder) => [holder, "sealed" as const]));
+    scene.custodians = { ...holding, [name]: "confirmed" };
+  }
   return [describeDeed(deed), { refusal: reason, transaction, scene }];
 }
 

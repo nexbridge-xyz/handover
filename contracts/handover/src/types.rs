@@ -124,7 +124,8 @@ pub struct Sealed {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Share {
-    /// SHA-256 of the share, so that the customer can check what it receives.
+    /// SHA-256 of the share. The custodian confirms that it has the share, and the
+    /// contract takes no other one from it later.
     pub commitment: BytesN<32>,
     pub sealed: Sealed,
 }
@@ -187,18 +188,18 @@ pub enum Error {
     WrongRevision = 13,
     /// This was sealed to a key that its reader has since replaced.
     KeyReplaced = 14,
-    /// Only the vendor or a custodian can deposit.
-    NotADepositor = 15,
     /// This address is not a custodian of the agreement.
-    NotACustodian = 16,
+    NotACustodian = 15,
     /// This was already done.
-    AlreadyDone = 17,
+    AlreadyDone = 16,
     /// There is no such deposit, or it is not the one that the customer wants.
-    WrongDeposit = 18,
+    WrongDeposit = 17,
     /// Not enough custodians have confirmed this deposit.
-    NotProtected = 19,
+    NotProtected = 18,
     /// The vendor's next check-in is not overdue.
-    VendorNotOverdue = 20,
+    VendorNotOverdue = 19,
     /// The release is not open.
-    ReleaseNotOpen = 21,
+    ReleaseNotOpen = 20,
+    /// This is not the share that the deposit promises.
+    WrongShare = 21,
 }

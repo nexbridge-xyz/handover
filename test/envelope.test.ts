@@ -19,7 +19,6 @@ const CONTEXT: SealContext = {
   agreement: 1,
   archive: "ab".repeat(32),
   holder: "CUSTODIAN",
-  reader: "CUSTODIAN",
 };
 const newKeypair = () => encryptionKeypair(randomBytes(32));
 
@@ -74,7 +73,6 @@ test("a sealed message opens only for its reader and in its context", async () =
     { agreement: 2 },
     { archive: "cd".repeat(32) },
     { holder: "OTHER" },
-    { reader: "OTHER" },
   ];
   for (const change of elsewhere) {
     await assert.rejects(open(sealed, reader.secretKey, { ...CONTEXT, ...change }), refused);

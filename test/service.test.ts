@@ -70,6 +70,7 @@ test("only archives that belong to a release are taken", async () => {
   assert.equal(response.status, 202);
   assert.deepEqual(await put(archiveHash(bundle), file), [400, "The file has another hash"]);
   assert.deepEqual(await put(archiveHash(bundle), new Uint8Array(archive)), [201, "Kept"]);
+  assert.deepEqual(await put(archiveHash(bundle), file), [200, "Already kept"]);
   const files = await readdir(join(directory, "0"));
   assert.ok(files.every((name) => /^[0-9a-f]{64}$/.test(name)), "nothing half-written is left");
 });

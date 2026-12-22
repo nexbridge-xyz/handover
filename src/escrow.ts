@@ -16,13 +16,12 @@ import {
   type Agreement,
   type Deposit,
   type Profile,
-  type Sealed,
   type Terms,
 } from "./generated/contract";
 import type { Identity } from "./identity";
 import type { Network } from "./networks";
 
-export { Stage, type Agreement, type Deposit, type Profile, type Sealed, type Terms };
+export { Stage, type Agreement, type Deposit, type Profile, type Terms };
 
 /** The contract refused a call and gave its reason. */
 export class ContractRefusal extends Error {}
@@ -120,24 +119,22 @@ export class Escrow {
     return send(() => this.client.check_in({ id }));
   }
 
-  // --- Vendor or custodian ---
-
-  /** Returns the number of the deposit. */
-  deposit(id: number, sealed: SealedRelease): Promise<Sent<number>> {
-    const from = this.address;
-    return send(() => this.client.deposit({ from, id, ...sealed }));
-  }
-
   // --- Custodian ---
+
+  /** Also confirms the deposit. Returns its number. */
+  deposit(id: number, sealed: SealedRelease): Promise<Sent<number>> {
+    const custodian = this.address;
+    return send(() => this.client.deposit({ custodian, id, ...sealed }));
+  }
 
   confirm(id: number, number: number): Promise<Sent<void>> {
     const custodian = this.address;
     return send(() => this.client.confirm({ custodian, id, number }));
   }
 
-  handOver(id: number, number: number, sealed: Sealed): Promise<Sent<void>> {
+  handOver(id: number, number: number, share: Uint8Array): Promise<Sent<void>> {
     const custodian = this.address;
-    return send(() => this.client.hand_over({ custodian, id, number, sealed }));
+    return send(() => this.client.hand_over({ custodian, id, number, share: Buffer.from(share) }));
   }
 
   // --- Arbiter ---
@@ -166,7 +163,7 @@ export class Escrow {
     return result;
   }
 
-  async handedShare(id: number, number: number, custodian: string): Promise<Sealed | undefined> {
+  async handedShare(id: number, number: number, custodian: string): Promise<Uint8Array | undefined> {
     const { result } = await simulate(() => this.client.handed_share({ id, number, custodian }));
     return result ?? undefined;
   }

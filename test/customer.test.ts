@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { randomBytes, toHex } from "../src/bytes";
+import { fromHex, randomBytes, toHex } from "../src/bytes";
 import { Custodian } from "../src/custodian";
 import { Customer } from "../src/customer";
+import { decrypt } from "../src/envelope";
 import { Stage } from "../src/escrow";
 import { MemoryStore } from "../src/files";
+import { checkProof } from "../src/proof";
 import { DirectTransport } from "../src/transport";
 import { AGREEMENT, BUILD, newRelease, newSetting, type Setting } from "./fixtures";
 
@@ -59,6 +61,42 @@ test("a deposit without enough confirmations covers nothing", async () => {
   assert.equal(await reader.findDeposit(AGREEMENT, BUILD.software), undefined);
 });
 
+test("a deposit that cannot be checked does not hide the one that covers the software", async () => {
+  const { ledger, reader } = await newScene();
+  const [genuine] = ledger.deposits;
+  const release = { ...genuine!.release, evidence_hash: Buffer.from(randomBytes(32)) };
+  ledger.add({ ...genuine!, release }, genuine!.confirmed);
+  assert.equal((await reader.findDeposit(AGREEMENT, BUILD.software))?.number, 1);
+  await assert.rejects(
+    reader.findDeposit(AGREEMENT, randomBytes(10)),
+    /Deposit 2 could not be checked: No custodian has file/,
+  );
+});
+
+test("an auditor learns what was built, and nothing of the source", async () => {
+  const { escrow, issuer, ledger, reader, transport } = await newScene();
+  const proof = JSON.parse(JSON.stringify(await reader.prove(AGREEMENT, 1)));
+  const { deposit, signatureChecked, statement } = await checkProof(escrow, proof, issuer);
+  assert.equal(deposit.confirmed.length, 3);
+  assert.equal(statement.commit, BUILD.commit);
+  assert.ok(signatureChecked);
+  const hash = toHex(ledger.deposits[0]!.release.archive_hash);
+  const archive = await transport.download("first", hash);
+  await assert.rejects(decrypt(fromHex(proof.evidence_key), archive));
+});
+
+test("a proof counts for one confirmed deposit only", async () => {
+  const setting = await newScene();
+  const { escrow, issuer, ledger, reader } = setting;
+  const proof = await reader.prove(AGREEMENT, 1);
+  const { bundle } = await newRelease(setting);
+  ledger.add(bundle.sealed, ledger.deposits[0]!.confirmed);
+  const other = checkProof(escrow, { ...proof, deposit: 2 }, issuer);
+  await assert.rejects(other, /not the file that was deposited/);
+  ledger.deposits[0]!.confirmed.splice(1);
+  await assert.rejects(checkProof(escrow, proof, issuer), /Not enough custodians/);
+});
+
 test("the statement stays readable when the issuer has dropped its key", async () => {
   const { customer, escrow, issuer, transport } = await newScene();
   const issuerLater = { url: issuer.url, keys: async () => [] };
@@ -74,19 +112,6 @@ test("the customer opens the source although one custodian is gone", async () =>
   await scene.helpers[1]!.tend(AGREEMENT);
   await assert.rejects(scene.reader.recover(AGREEMENT), /1 of the 2 shares it takes have arrived/);
   await scene.helpers[2]!.tend(AGREEMENT);
-  assert.deepEqual(await scene.reader.recover(AGREEMENT), BUILD.source);
-});
-
-test("a custodian that hands over a wrong share does not spoil the others", async () => {
-  const scene = await newScene();
-  release(scene);
-  for (const helper of scene.helpers) await helper.tend(AGREEMENT);
-  const { handedShares } = scene.ledger;
-  const [first, second] = [...handedShares.keys()] as [string, string];
-  const { key_id, data } = handedShares.get(second)!;
-  handedShares.set(first, { key_id, data });
-  assert.deepEqual(await scene.reader.recover(AGREEMENT), BUILD.source);
-  handedShares.set(first, { key_id, data: Buffer.from(randomBytes(data.length)) });
   assert.deepEqual(await scene.reader.recover(AGREEMENT), BUILD.source);
 });
 
