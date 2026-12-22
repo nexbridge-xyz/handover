@@ -30,6 +30,25 @@ contract
 | Custodian 3 hands its share of deposit 1 over to the customer | [`hand_over`](https://stellar.expert/explorer/testnet/tx/e35b2c672cfc48330d68a665d44fa5a6f1cb8791882b4d00c6c45a04a049e33b) |
 | Custodian 2 hands its share of deposit 1 over to the customer | [`hand_over`](https://stellar.expert/explorer/testnet/tx/4e115a8cff6c5d8e8ad6c96ecd0a1221103138e4c9422af74260c77555ade33b) |
 
+## The build at GitHub
+
+[github-build.json](github-build.json) is a proof as an auditor gets it. It opens the statement that
+GitHub signed in [this run](https://github.com/nexbridge-xyz/handover/actions/runs/51010912293) of
+[example-release.yml](../.github/workflows/example-release.yml), for agreement 14. `npm run verify`
+checks GitHub's signature and the ledger, and builds the example again to compare the result.
+
+| Step | Transaction |
+| --- | --- |
+| Customer opens agreement 14, which names this repository and its workflow at one commit | [`open`](https://stellar.expert/explorer/testnet/tx/7b6d9bc28d28fd54603a0eb667ee720f2c8215151bf7238fdb4b1fc9d7601da3) |
+| Vendor accepts these exact terms | [`accept`](https://stellar.expert/explorer/testnet/tx/8e49103fcd685449fc271102609b945b95019c09f4bbc4c8d8379f2623797737) |
+| Custodian 1 checks GitHub's signature and its own share, and deposits | [`deposit`](https://stellar.expert/explorer/testnet/tx/22350cbf087bf03959afa61a9ef3ddf78297f86b4a04d6fa95f35be836ac2db6) |
+| Custodian 2 does the same and confirms, and the contract pays the vendor | [`confirm`](https://stellar.expert/explorer/testnet/tx/1e774cc3ace8e196ea62b54e5f4cee3d6a7b6b96b481c5b024307ec5c8655bda) |
+| Custodian 3 confirms | [`confirm`](https://stellar.expert/explorer/testnet/tx/c12ccf5d5c40e91c47f3be1711a9bacbe4e358c785dd914b279b496e84353e7b) |
+
+[github-keys.json](github-keys.json) has the keys that GitHub published on that day at
+[token.actions.githubusercontent.com](https://token.actions.githubusercontent.com/.well-known/jwks).
+The page needs this copy, because browsers may not read them from there.
+
 ## Who might cheat, and what stops it
 
 "Demo" means that the demo tries it in front of you. The names are those of the tests: Rust names are in
@@ -95,8 +114,8 @@ cargo install cargo-mutants && cargo mutants -d contracts/handover
 
 ## What nobody has checked yet
 
-- The workflow has not run at GitHub yet, only on our own computer with a stand-in for the service that
-  signs GitHub's tokens.
+- The workflow has run at GitHub for our own example only. Its custodians had no public address, so the
+  job has not sent a deposit to a custodian's service yet. We passed on its artifact instead.
 - There was no audit of the contract or of the encryption.
 - No vendor, customer or escrow agent has tried it.
 - The fees in the README are those of testnet.

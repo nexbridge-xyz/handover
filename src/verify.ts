@@ -51,7 +51,7 @@ const checks: Record<string, () => Promise<string>> = {
     if (!existsSync(file("docs/github-build.json"))) throw new Error("There is no record of one");
     const proof: Proof = JSON.parse(await readFile(file("docs/github-build.json"), "utf8"));
     const escrow = new Escrow(TESTNET, TESTNET.contractId);
-    const { agreement, deposit, statement } = await checkProof(escrow, proof);
+    const { agreement, deposit, signatureChecked, statement } = await checkProof(escrow, proof);
     const { artifact, commit, recipe } = statement;
     const example = fileURLToPath(file("examples/billing-engine"));
     const here = await buildRelease(example, { ...statement, runner: () => onThisComputer });
@@ -60,6 +60,9 @@ const checks: Record<string, () => Promise<string>> = {
     }
     return [
       `agreement ${proof.agreement}, deposit ${proof.deposit}, confirmed by ${deposit.confirmed.length}`,
+      signatureChecked
+        ? "GitHub's signature is genuine, checked now"
+        : "GitHub has replaced its key since. The custodians checked the signature before they confirmed",
       `workflow ${agreement.terms.origin.workflow}`,
       `commit ${commit}, \`${recipe.build}\` in ${recipe.image}`,
       `the same build here gives the same file, SHA-256 ${artifact.sha256}`,

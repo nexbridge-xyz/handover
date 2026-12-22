@@ -93,8 +93,9 @@ custodian who wants to be paid for a share that it made up.
 | Parties | all played by the demo | separate people with separate keys |
 | Check-in and answer periods | 20 seconds each | for example 30 and 14 days |
 
-The workflow for GitHub has so far only run on our own computer, with a stand-in for the service that
-signs GitHub's tokens.
+GitHub itself has built and signed the example in this repository
+[once](https://github.com/nexbridge-xyz/handover/actions/runs/51010912293), for agreement 14. The page
+lets you check that, under "Be the auditor", and so does `npm run verify`.
 
 ## How it works
 
