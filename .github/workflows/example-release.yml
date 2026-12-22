@@ -17,7 +17,7 @@ permissions: {}
 
 jobs:
   escrow:
-    uses: nexbridge-xyz/handover/.github/workflows/deposit.yml@4570fc3e05749edb0e5dd79022c995a46a271593
+    uses: nexbridge-xyz/handover/.github/workflows/deposit.yml@b840734e5f077c8e51e070787717d34425c4e221
     permissions:
       contents: read
       id-token: write
