@@ -43,7 +43,6 @@ prepare: |
   sed -i s/-Xmx12g/-Xmx5g/ gradle.properties
   sh ./gradlew --no-daemon --no-build-cache :fineract-provider:bootJar
   sh ./gradlew --no-daemon --offline clean
-  rm .gradle-home/wrapper/dists/*/*/*.zip
 build: |
   export GRADLE_USER_HOME=/src/.gradle-home
   sh ./gradlew --no-daemon --no-build-cache --offline :fineract-provider:bootJar
