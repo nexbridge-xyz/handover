@@ -103,7 +103,7 @@ Two buttons on the page use them. The same on your computer:
 ```sh
 npm run handover -- audit docs/recorded-run/proof.json          # checks GitHub's signature, and the ledger
 export HANDOVER_IDENTITY=docs/recorded-run/customer.identity
-npm run handover -- recover 19 source.tar.gz --archive docs/recorded-run/archive
+npm run handover -- recover 20 source.tar.gz --archive docs/recorded-run/archive
 npm run handover -- rebuild source.tar.gz billing-engine.mjs    # needs Docker; prints the same SHA-256
 ```
 
@@ -277,7 +277,7 @@ custodian pays for its own transactions, so its fee has to cover them.
 
 | Publish keys | Open | Deposit | Confirm | Hand over a share | Everything else |
 | --- | --- | --- | --- | --- | --- |
-| 2.8 | 1.1 | 4.9 | 0.04 | 0.2 | below 0.001 |
+| 2.9 | 1.1 | 4.9 | 0.04 | 0.2 | below 0.001 |
 
 ## Limits
 

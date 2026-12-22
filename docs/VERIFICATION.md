@@ -18,22 +18,22 @@ It sends nothing and needs no keys of yours. It checks that
 The page plays this run, and so does the film. On 22 December 2026,
 `npm run demo -- --github nexbridge-xyz/handover --docker --record` had GitHub build the
 [example](../examples/billing-engine) with [example-release.yml](../.github/workflows/example-release.yml),
-and played everyone else with new keys. The transactions are for agreement 19 of the contract
+and played everyone else with new keys. The transactions are for agreement 20 of the contract
 [`CDEGWJ27YILBPKFMXCFOZBHA4W6WYQ53KYDUJG7MV42BBPB3R4X4CYCM`](https://stellar.expert/explorer/testnet/contract/CDEGWJ27YILBPKFMXCFOZBHA4W6WYQ53KYDUJG7MV42BBPB3R4X4CYCM):
 
 | Step | Where to see it |
 | --- | --- |
-| Customer opens agreement 19: 100 XLM to the vendor for source that builds | [`open`](https://stellar.expert/explorer/testnet/tx/4b9e44d1fca732478934281487009fb064a33d4831f5040ca2bd2bc7d8b4d606) |
-| Vendor accepts these exact terms | [`accept`](https://stellar.expert/explorer/testnet/tx/a4b1df55d605735f8c58ae0872cdc3432dd93016d2b3fc0a21dd6b2b45dbb248) |
-| GitHub packs the source, then builds the software from that pack alone | [`log`](https://github.com/nexbridge-xyz/handover/actions/runs/51015787775) |
-| Custodian 1 checks the statement and its own share, and puts release 1.0.0 on the ledger as deposit 1 | [`deposit`](https://stellar.expert/explorer/testnet/tx/e8195fc0e756efadc6ab25cdd8d66ab4c061064c89842f1ad3b0c9c41fd1d986) |
-| Custodian 3 checks its own share and the same statement, and confirms deposit 1. Contract has paid the vendor 100 XLM upon the second confirmation | [`confirm`](https://stellar.expert/explorer/testnet/tx/311fac6bf14ea1a374955bf8825120142f6ae98cf0ec3063ab825dc42c8a8246) |
-| Custodian 2 checks its own share and the same statement, and confirms deposit 1 | [`confirm`](https://stellar.expert/explorer/testnet/tx/a5d9f5990c5d72e3c8050199890344312ada391da3d4c2e2f48f1a238b74dae8) |
-| Customer asks for the source | [`request_release`](https://stellar.expert/explorer/testnet/tx/ea5104918cb59b5b4f53a28fa5c1c0e43bc255711e96b1e4910bfbe12332458a) |
-| Vendor checks in, which cancels the request | [`check_in`](https://stellar.expert/explorer/testnet/tx/513c6d6d87fef45340c062d9843691ee73dd8b41f31e1c9ad564ba2c80187196) |
-| Customer asks again. The vendor has 20 seconds to answer, weeks in real life | [`request_release`](https://stellar.expert/explorer/testnet/tx/9737bf7c2e98375ef21f61e2e14318d0a035485f32f9a0b723a81f36696230d8) |
-| Custodian 2 hands its share of deposit 1 over to the customer | [`hand_over`](https://stellar.expert/explorer/testnet/tx/50dc30775dd2133e8dd86b3e9eefc511ccf780c0afe886597fa26ff10cb6bbe0) |
-| Custodian 3 hands its share of deposit 1 over to the customer | [`hand_over`](https://stellar.expert/explorer/testnet/tx/151826b208a4bf459503a03e9a061a1f360a8e12dd2ad4d0474ebe3b04965440) |
+| Customer opens agreement 20: 100 XLM to the vendor for source that builds | [`open`](https://stellar.expert/explorer/testnet/tx/b9ff1be38fac44bd1010e21ea60a37f0d587220c9c7758bc702b6d1d37478c24) |
+| Vendor accepts these exact terms | [`accept`](https://stellar.expert/explorer/testnet/tx/80571fd3ffe742f4adfe77979291cd565c0496d0760dc627a6669ac6d1b565ca) |
+| GitHub packs the source, then builds the software from that pack alone | [`log`](https://github.com/nexbridge-xyz/handover/actions/runs/51021371438) |
+| Custodian 1 checks the statement and its own share, and puts release 1.0.0 on the ledger as deposit 1 | [`deposit`](https://stellar.expert/explorer/testnet/tx/22adceecff08472b4ba9ae691199a3ef62d85ca737afd8cbdc4fc68977a078af) |
+| Custodian 3 checks its own share and the same statement, and confirms deposit 1. Contract has paid the vendor 100 XLM upon the second confirmation | [`confirm`](https://stellar.expert/explorer/testnet/tx/c1d1f0ad22dd8309a1d25d56107da5b778325b774a3e43dc494e00665c7443ec) |
+| Custodian 2 checks its own share and the same statement, and confirms deposit 1 | [`confirm`](https://stellar.expert/explorer/testnet/tx/68d5851a657aac029772ace81fdcfcee0214da2a85752160a89325e9f07a64f1) |
+| Customer asks for the source | [`request_release`](https://stellar.expert/explorer/testnet/tx/664d458c42c076955ace6d0bab03d4ec5179ef8481ba91136077f9956071100d) |
+| Vendor checks in, which cancels the request | [`check_in`](https://stellar.expert/explorer/testnet/tx/49063b051fe566f7ea992e998a93c617ed1f44b3872f042b346d77a67277ca02) |
+| Customer asks again. The vendor has 20 seconds to answer, weeks in real life | [`request_release`](https://stellar.expert/explorer/testnet/tx/c1e3f2df2e08a7b96dc0d5a0424845248cf8e2d9c22d0ba83e922a7d7af583ca) |
+| Custodian 3 hands its share of deposit 1 over to the customer | [`hand_over`](https://stellar.expert/explorer/testnet/tx/57bb77a5f70942e3ac773901f803498b6571c0b67f756be8361d98141d492678) |
+| Custodian 2 hands its share of deposit 1 over to the customer | [`hand_over`](https://stellar.expert/explorer/testnet/tx/e8e00b2cc03cee92f2aae281357fcbd836112abe14ae3c3518169f40da1375e6) |
 
 [recorded-run](recorded-run) has what it takes to check it again:
 
@@ -45,7 +45,7 @@ and played everyone else with new keys. The transactions are for agreement 19 of
 | `archive` | The encrypted source, as GitHub made it |
 | `customer.identity` | The keys of the customer, who was made up. A real customer keeps them secret. |
 
-GitHub also [released](https://github.com/nexbridge-xyz/handover/releases/tag/agreement-19) the program,
+GitHub also [released](https://github.com/nexbridge-xyz/handover/releases/tag/agreement-20) the program,
 the encrypted source and the sealed shares.
 
 ## Who might cheat, and what stops it

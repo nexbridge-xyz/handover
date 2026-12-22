@@ -2,8 +2,8 @@
   "format": "handover identity v1",
   "keys": [
     {
-      "encryption": "2ace0b2737494e8c6ec181b77debbb39510d630dea4723cb988928ba7cfecab3",
-      "signing": "b72c99273ddd7b8347b66416eca643a57fd30934820eb215d6b1450527bd75bf"
+      "encryption": "19aa4c78e966a3fb249cc3f63c69f48b840bf8c94d613def9b3d0355b32342d7",
+      "signing": "611b964c54e14a8eb304bf281077820217e2d808eb3929464783f4afca791ce5"
     }
   ]
 }
