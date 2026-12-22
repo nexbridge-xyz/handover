@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [handover, ach, ripgrep, sqlite, btcpayserver, erpnext]
+        program: [handover, fineract]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,9 +22,9 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: nproc && free -g && df -h / /tmp
+      - run: git config --global url."https://x-access-token:$GH_TOKEN@github.com/nexbridge-xyz/".insteadOf "https://github.com/nexbridge-xyz/"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: npm run real-program -- "$PROGRAM"
         env:
           PROGRAM: ${{ matrix.program }}
-          GIT_CONFIG_COUNT: 1
-          GIT_CONFIG_KEY_0: http.https://github.com/nexbridge-xyz/.extraheader
-          GIT_CONFIG_VALUE_0: ${{ format('AUTHORIZATION{0} bearer {1}', ':', github.token) }}

@@ -72,3 +72,21 @@ prepare: grep -A3 build-system pyproject.toml; pip install --target .tools flit_
 build: PYTHONPATH=.tools SOURCE_DATE_EPOCH=1700000000 python -m flit_core.wheel --outdir dist . && mv dist/*.whl erpnext.whl
 artifact: erpnext.whl
 ```
+
+## fineract: Java, a core banking system
+
+[Source](https://github.com/apache/fineract/tree/1.16.0)
+
+```yaml
+image: eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
+prepare: |
+  set -e
+  export GRADLE_USER_HOME=/src/.gradle-home
+  sed -i s/-Xmx12g/-Xmx5g/ gradle.properties
+  sh ./gradlew --no-daemon --no-build-cache :fineract-provider:bootJar
+  sh ./gradlew --no-daemon --offline clean
+  du -sh .gradle-home/* .gradle-home/caches/* | sort -h | tail -20
+  rm -rf .gradle .gradle-home/daemon .gradle-home/wrapper/dists/*/*/*.zip
+build: GRADLE_USER_HOME=/src/.gradle-home sh ./gradlew --no-daemon --no-build-cache --offline :fineract-provider:bootJar
+artifact: fineract-provider/build/libs/fineract-provider.jar
+```
