@@ -15,15 +15,19 @@ import type { Build } from "../release";
 export type Run = (directory: string, command: string, network: boolean) => Promise<void>;
 
 /**
- * Docker Official Images have no slash in their name. The vendor cannot publish
- * one, so it cannot hide part of its software in the image.
+ * Docker Official Images, which have no slash in their name, and Microsoft's image
+ * for .NET. The vendor can publish neither, so it cannot hide a part of its
+ * software in the image.
  */
-const OFFICIAL_IMAGE = /^[a-z0-9][a-z0-9._-]*(:[\w.-]+)?@sha256:[0-9a-f]{64}$/;
+const OFFICIAL_IMAGE =
+  /^([a-z0-9][a-z0-9._-]*|mcr\.microsoft\.com\/dotnet\/sdk)(:[\w.-]+)?@sha256:[0-9a-f]{64}$/;
 
 /** Runs commands in containers that see nothing of this computer but the directory. */
 export function inContainer(image: string): Run {
   if (!OFFICIAL_IMAGE.test(image)) {
-    throw new Error("The image must be a Docker Official Image with its digest, like node:22@sha256:…");
+    throw new Error(
+      "The image must be a Docker Official Image or the .NET SDK, with its digest: node:22@sha256:…",
+    );
   }
   return async (directory, command, network) => {
     const { uid, gid } = userInfo();

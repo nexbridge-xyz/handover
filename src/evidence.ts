@@ -19,7 +19,7 @@ const MAX_BUILD_AGE = 7 * 24 * HOUR;
 
 /** How the archive is built. */
 export interface Recipe {
-  /** A Docker Official Image with its digest, such as `node:22-alpine@sha256:…`. */
+  /** An official image with its digest, such as `node:22-alpine@sha256:…`. */
   image: string;
   /** Ran with network access before the archive was made. May be empty. */
   prepare: string;

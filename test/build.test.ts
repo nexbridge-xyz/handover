@@ -112,7 +112,7 @@ test("the build has to make the software, in its own directory", async () => {
   await refused("exit 3", /Command failed/);
 });
 
-test("only Docker Official Images with a digest are used", () => {
+test("only official images with a digest are used", () => {
   const digest = NODE_IMAGE.split("@")[1];
   for (const image of [
     "node:22-alpine",
@@ -120,11 +120,15 @@ test("only Docker Official Images with a digest are used", () => {
     `ghcr.io/vendor/node@${digest}`,
     `localhost:5000/node@${digest}`,
     `--privileged@${digest}`,
+    "mcr.microsoft.com/dotnet/sdk:10.0",
+    `mcr.microsoft.com/vendor/sdk@${digest}`,
+    `mcr.microsoft.com.example.com/dotnet/sdk@${digest}`,
   ]) {
     assert.throws(() => inContainer(image), /must be a Docker Official Image/, image);
   }
   inContainer(NODE_IMAGE);
   inContainer(`debian@${digest}`);
+  inContainer(`mcr.microsoft.com/dotnet/sdk:10.0@${digest}`);
 });
 
 const hasDocker = spawnSync("docker", ["info"]).status === 0;

@@ -176,8 +176,8 @@ A custodian confirms only if
 
 Everyone can read [the workflow](.github/workflows/deposit.yml) at the commit that the terms name. The
 vendor chooses only its input. The vendor's commands run in a
-[Docker Official Image](https://hub.docker.com/search?badges=official) that is given by its digest, so
-nothing can hide in an image of the vendor's own.
+[Docker Official Image](https://hub.docker.com/search?badges=official) or in Microsoft's for .NET,
+given by its digest, so nothing can hide in an image of the vendor's own.
 
 GitHub's [artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
 are made for this too, but a private repository needs GitHub Enterprise Cloud for them. The token
