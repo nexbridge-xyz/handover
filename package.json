@@ -14,6 +14,7 @@
     "verify": "tsx src/verify.ts",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "real-program": "tsx test/real-program.ts",
     "web": "vite web",
     "web:build": "vite build web --base ./",
     "build:contract": "stellar contract build --locked && cp target/wasm32v1-none/release/handover.wasm wasm/",
