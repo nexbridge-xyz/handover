@@ -3,6 +3,7 @@
 # below. Vendors usually start this with a tag instead, and take the version from
 # it: see the README.
 name: Example release
+run-name: Escrow for agreement ${{ inputs.agreement }}
 
 on:
   workflow_dispatch:
@@ -14,7 +15,7 @@ on:
 
 jobs:
   escrow:
-    uses: nexbridge-xyz/handover/.github/workflows/deposit.yml@0a90a312c3c9e9f2bff1be29d2cc43a3c7e48b0c
+    uses: nexbridge-xyz/handover/.github/workflows/deposit.yml@4570fc3e05749edb0e5dd79022c995a46a271593
     permissions:
       contents: read
       id-token: write
