@@ -1,174 +1,321 @@
 # Handover
 
-Source-code escrow on Stellar. If a software vendor disappears, its customer gets the source code.
-Until then nobody can read it.
+**Source-code escrow that proves the source builds.** If a software vendor disappears, its customer
+gets source code that is known to build the very program it runs. Until then nobody can read it.
 
-A company that runs on a small vendor's software has a problem the day that vendor goes bankrupt:
-nobody can fix or maintain it. The usual answer is escrow, where a third party keeps the source and
-releases it under agreed conditions. [Codekeeper](https://codekeeper.co/pricing), for example,
-charges from $189 a month for each application. The customer has to trust that agent to keep the
-source secret, to notice when the vendor is gone, and to act.
+![The page after a handover: the vendor no longer answers, two of three custodians have handed over their shares, and the open vault shows the source.](docs/page.png)
 
-Handover divides that trust:
+[Try it in the browser](https://nexbridge-xyz.github.io/handover/) ·
+[Contract on testnet](https://stellar.expert/explorer/testnet/contract/CDEGWJ27YILBPKFMXCFOZBHA4W6WYQ53KYDUJG7MV42BBPB3R4X4CYCM) ·
+[Every claim and how to check it](docs/VERIFICATION.md)
 
-- The vendor encrypts each release under a new key and splits the key among several custodians, so
-  that any two of three (or another number you choose) can open it and one alone cannot.
-- A Soroban contract records the agreement, pays the vendor for deposits that the custodians
-  confirmed, and decides when the custodians may hand their shares to the customer.
-- The shares are sealed with post-quantum encryption, because they stay on a public ledger for years.
+> A prototype on testnet, built in December 2026 for Stellar Hacks: Full Orbit. It is not audited,
+> and no vendor, customer or escrow agent uses it yet. Do not put real source code or money in it.
 
-**Who it is for:** banks and other companies that buy critical software from small vendors, vendors
-who need to win those customers, and escrow agents, who can act as custodian or arbiter.
+## The problem
 
-**Status:** a prototype on testnet, built for Stellar Hacks: Full Orbit. Not audited. Do not put real
-source code or money in it.
+When a software vendor goes out of business, nobody can fix the program that its customers run on.
+The usual answer is escrow: an agent keeps the source and releases it under agreed conditions. Two
+things are wrong with that.
 
-## Run it
+**Nobody knows whether the deposit builds.** In 2009 the escrow agent Iron Mountain
+[reported](https://investors.ironmountain.com/news/news-details/2009/Results-of-CIO-Survey-Demonstrate-Importance-of-Technology-Escrow-Verification/default.aspx)
+that 66% of deposits were incomplete. Agents offer tests for this:
+[Escode's](https://www.escode.com/software-escrow/depositing-documentation/) consultants witness or
+repeat the build, and [Codekeeper](https://codekeeper.co/pricing) rebuilds a deposit up to four times
+a year in its plan for $419 a month. But the tester has to see the source, and a release that came
+after the last test has not been tested.
 
-Needs Node 22.12 or later. Nothing to configure; the demo makes throwaway testnet accounts.
+**Everything hangs on the agent.** It can read the source, it has to notice that the vendor is gone,
+and it has to act.
+
+## What Handover does
+
+- **Every release is built before it is locked away.** The vendor adds one job to its release
+  pipeline. On GitHub's machine the job packs the source, builds the program from that pack alone
+  without a network, encrypts the pack, and has GitHub sign a statement about all of it. No person
+  reads the source.
+- **The vendor is paid for the proof.** Custodians check GitHub's signature and their own share of the
+  key. Once enough of them have confirmed on chain, the contract pays the vendor.
+- **It takes two keys to read the source**, as with a safe-deposit box. The customer holds one. The
+  other is split among the custodians, for example so that any two of three can restore it. All
+  custodians together cannot read the source, and neither can the customer alone.
+- **The clock runs on the ledger.** If the vendor misses a check-in, the customer asks for the source.
+  If the vendor does not answer in time, the contract opens the release and pays the custodians for
+  genuine shares. An arbiter, such as a law firm, can also order it.
+- **The customer can rely on it every day.** `check` fails unless the source of the very file that is
+  about to be installed is in escrow. A proof for auditors shows what was built, and nothing of the
+  source.
+- **The shares are sealed for decades.** They lie on a public ledger, where anyone can copy them today
+  and wait for a quantum computer. They are sealed with ML-KEM-768 and X25519 together.
+
+## Who it is for
+
+| Who | Why |
+| --- | --- |
+| **Customers** that depend on a small vendor | Some must have this. India's central bank tells [payment system operators](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13751) (paragraph 17c) to get the source of every critical application that they buy, or to put it in escrow. The same goes for [larger non-bank lenders](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13592) (paragraph 105), who may also protect themselves in another way, and whose escrow must include every update. There were [431](https://rbi.org.in/scripts/PublicationsView.aspx?id=23641) of these lenders in March 2025, some of them exempt. |
+| **Vendors** that want to win such customers | One job in the pipeline, which needs no wallet and no secret. The customer pays for it, and nobody sees the source. |
+| **Escrow agents, law firms, auditors** | They act as custodian or arbiter. A small program does a custodian's work and is paid for each release. |
+
+## Try it
+
+Needs [Node.js](https://nodejs.org) 22.12 or later, and nothing else. Every party is played by a new
+testnet account, so there is nothing to configure.
 
 ```sh
-npm ci && npm run demo
+npm ci
+npm run demo
 ```
 
-It takes about two minutes and prints a link for every transaction. A vendor deposits a release, is
-paid, misses a check-in but answers in time, then goes silent for good. One custodian is unreachable
-too. The customer still recovers the source, and the demo compares it with the original.
+This takes two to three minutes and links every transaction. A vendor deposits a release and is
+paid, misses a check-in but answers in time, and then goes silent for good. A custodian goes offline
+as well. The customer still opens the source and builds the very program that it runs.
 
-`npm run web` shows the same story in the browser, next to the file as the customer sees it.
+On the way, six things are tried that must fail: a changed program, a forged statement, all
+custodians together, an attacker who has every X25519 key, a vendor who answers too late, and a
+custodian who wants to be paid for a share that it made up.
 
-[docs/evidence.json](docs/evidence.json) is a recorded run. The contract on testnet is
-[`CAHH7RVRGO6JSQB3XCZJZZBVFIK5V7K6OJVPMYU5OQAU3UOGAABSDEZV`](https://stellar.expert/explorer/testnet/contract/CAHH7RVRGO6JSQB3XCZJZZBVFIK5V7K6OJVPMYU5OQAU3UOGAABSDEZV).
-Some transactions from that run:
-
-| What happened | Transaction |
+| Command | What it does |
 | --- | --- |
-| The vendor encrypted release 1.0.0 and deposited three sealed shares | [e7ad93fd21…](https://stellar.expert/explorer/testnet/tx/e7ad93fd21b2a0b0fc482e1555068c832643ec9a9faa5442f316b6ec5638dcbe) |
-| Custodian 2 confirmed, so the vendor was paid 100 XLM | [4ce4c4f9cc…](https://stellar.expert/explorer/testnet/tx/4ce4c4f9cc33c359896f11e62686fa482ce322aa7b044feffda2090856845647) |
-| The vendor answered in time, which cancelled the request | [044f1775b5…](https://stellar.expert/explorer/testnet/tx/044f1775b5aa31a22231bec2f4c561d4788cb21b5aa07249be0f695cf4ad25cc) |
-| The vendor went silent again; the customer asked again | [229cea8afb…](https://stellar.expert/explorer/testnet/tx/229cea8afbe9b035fbe473d59939f8caef9a939cde5a2e200e393d807ab99d8e) |
-| Custodian 1 sealed its share to the customer | [0f08943b79…](https://stellar.expert/explorer/testnet/tx/0f08943b7979e7a0bb448156b1e6e19d7ab752a5c8c51a6bdd50a24d18445e65) |
-| Custodian 3 sealed its share to the customer | [6eaed0eef5…](https://stellar.expert/explorer/testnet/tx/6eaed0eef5d10ad0ab3c189d4c88a9758f4dce4c398a1360625b00a0420ea71e) |
+| `npm run demo -- --docker` | the same, with the builds in a container without a network, like on GitHub |
+| `npm run web` | the same in your browser |
+| `npm run verify` | compares the claims of this README with testnet; sends nothing |
+| `npm run handover -- help` | lists the commands for [your own agreement](#use-it-with-your-own-release) |
+
+### What is real, and what is played
+
+| | In the demo | With your own release |
+| --- | --- | --- |
+| Contract and payments | Stellar testnet | Stellar testnet |
+| Encryption, custodians' services, every check | the code in `src` | the same code |
+| Build | on your computer, or in a container with `--docker` | in a container on GitHub's machine |
+| Signature under the build's statement | by a stand-in for GitHub | by GitHub |
+| Parties | all played by the demo | separate people with separate keys |
+| Check-in and answer periods | 20 seconds each | for example 30 and 14 days |
+
+The workflow for GitHub has so far only run on our own computer, with a stand-in for the service that
+signs GitHub's tokens.
 
 ## How it works
 
-| Step | Who | What the contract checks |
+```mermaid
+sequenceDiagram
+  participant C as Customer
+  participant L as Contract
+  participant V as Vendor, with a job on GitHub
+  participant K as Custodians
+  C->>L: open: terms and money
+  V->>L: accept
+  V->>V: the job packs the source, builds from the pack, encrypts it
+  V->>K: encrypted source, sealed shares, signed statement
+  K->>L: deposit and confirm
+  L->>V: pays the vendor, and the custodians
+  Note over C,V: the vendor misses a check-in
+  C->>L: request_release
+  Note over L,V: no answer in time
+  K->>L: hand_over: a genuine share each
+  C->>C: opens the source and builds it
+```
+
+### The contract
+
+[contracts/handover](contracts/handover/src/lib.rs) has no owner, no way to upgrade it, and no key
+that opens anything.
+
+| Function | Who | What it checks |
 | --- | --- | --- |
-| `open` | Customer | 2 to 7 custodians, none of them a party, and a threshold of at least 2. Takes the maintenance money and the custodians' fees for a release. |
-| `deposit` | Vendor | One share for each custodian, sealed to the key that custodian has now. Sets a fee aside if one is due. |
-| `confirm` | Custodians | Each custodian once. The confirmation that reaches the threshold pays the vendor and the custodians who confirmed. |
-| `check_in` | Vendor | Cancels a pending request. A deposit counts as a check-in. |
-| `request_release` | Customer | The vendor's check-in is overdue. The vendor now has a fixed time to answer. |
-| `order_release` | Arbiter | Opens the release at once, for cases a missed check-in does not show, such as a bankrupt vendor whose script still checks in. |
-| `hand_over` | Custodians | The release is open and the share is sealed to the customer's current key. Pays the custodians, up to the threshold. |
+| `open` | customer | 2 to 7 custodians, none of them a party, and a threshold of at least 2. Takes the money for fees and for a release. |
+| `accept` | vendor | The vendor signs the exact terms. |
+| `deposit` | custodian | A share for each custodian and a part for the customer, all sealed to the keys that they have now. Counts as this custodian's confirmation. |
+| `confirm` | custodian | Each custodian once. The confirmation that reaches the threshold pays the vendor and the custodians, at most once per fee period. |
+| `check_in` | vendor | Cancels a pending request. |
+| `request_release` | customer | The vendor's check-in is overdue. The vendor now has a fixed time to answer. |
+| `order_release` | arbiter | Opens the release at once, for cases that a missed check-in does not show, such as a bankrupt vendor whose script still checks in. |
+| `hand_over` | custodian | The release is open, and SHA-256 of the share is the commitment in the deposit. Pays for genuine shares, up to the threshold. |
+| `replace_profile` | everyone | An ML-DSA-65 signature by the key that is being replaced. |
 
-The contract has no owner, no upgrade function and no key that opens anything.
+`publish_profile`, `fund`, `withdraw`, `close` and `request_version` do what they say. If an account
+cannot receive a payment, the others are still paid.
 
-### Encryption
+### The encryption
 
 | What | How |
 | --- | --- |
-| The source | AES-256-GCM under a new random key for each release. The encrypted file is kept off chain; its SHA-256 is on chain. |
-| That key | Shamir's secret sharing ([audited library by Privy](https://github.com/privy-io/shamir-secret-sharing)) |
-| Each share | X-Wing (ML-KEM-768 with X25519), HKDF-SHA256, AES-256-GCM. 1,169 bytes sealed. Bound to its network, contract, agreement, deposit, custodian and reader. |
+| The source | AES-256-GCM. Its key comes from HKDF-SHA256 over two secrets, one for the custodians and one for the customer. The encrypted file stays with the custodians, and its SHA-256 is on the ledger. |
+| The custodians' secret | Shamir's secret sharing, with a [library](https://github.com/privy-io/shamir-secret-sharing) that Cure53 and Zellic audited. SHA-256 of each share is on the ledger. |
+| Each share, and the customer's part | X-Wing (ML-KEM-768 with X25519), HKDF-SHA256, AES-256-GCM. Bound to network, contract, agreement, archive and holder, so that it opens nowhere else. The [library](https://github.com/paulmillr/noble-post-quantum) has no independent audit yet. |
+| A party's published keys | Whoever could replace them could read what is sealed from then on. The contract therefore wants a signature with ML-DSA-65, which it can check since Protocol 30. |
 
-A share's SHA-256 is published with the deposit. A custodian uses it to check what the vendor sent,
-and the customer to check what the custodian passed on.
+After a release the custodians' shares are public. The source is then protected by the customer's
+part alone, which only the customer can open.
 
-### Why post-quantum
+### What GitHub's signature proves
 
-A sealed share is public from the day of the deposit, and an escrow agreement can run for many years.
-With classical key exchange alone, anyone could copy the shares now and open them once a large
-quantum computer exists. ML-KEM-768 (FIPS 203) is meant to withstand that. X25519 stays in the mix so
-that a flaw found in ML-KEM alone does not open the shares either.
+GitHub gives a job a signed token, which names the vendor's repository, the workflow that runs, and
+the workflow's commit. The job chooses one field of the token itself. Handover puts the hash of its
+statement there, so GitHub's signature covers the statement: which archive, which commit, which build
+command, which image, and the SHA-256 of the program that came out.
 
-Only the encryption is post-quantum. The parties sign with ordinary Stellar accounts. A forged
-signature is a problem from the day it becomes possible; it does not expose what was sealed before.
+A custodian confirms only if
+
+- GitHub signed the token, for the repository and the workflow commit that the terms name,
+- the job ran on a machine of GitHub's, within a week before the deposit,
+- the statement is about this very deposit, with these sealed shares, and
+- its own share opens and matches the commitment.
+
+Everyone can read [the workflow](.github/workflows/deposit.yml) at the commit that the terms name. The
+vendor chooses only its input. The vendor's commands run in a
+[Docker Official Image](https://hub.docker.com/search?badges=official) that is given by its digest, so
+nothing can hide in an image of the vendor's own.
+
+### Why a ledger
+
+The payment, the proof and the clock have to be in one place that none of the parties runs. The
+vendor is paid at the moment when the last confirmation arrives. A missed check-in is a fact that
+nobody has to report and nobody can deny. An auditor can check a deposit without asking anyone.
 
 ## Use it with your own release
 
-Each party runs its own commands with its own Stellar key in `HANDOVER_SECRET`. Testnet only.
+Everything runs on testnet. Each party keeps its Stellar key in `HANDOVER_SECRET`. The customer and
+the custodians also need an identity file with their post-quantum keys:
 
 ```sh
-npm run handover -- help
-
-# Customer and custodians, once
-npm run handover -- keygen && npm run handover -- publish-key
-
-# Customer: fill in docs/terms.example.json first
-npm run handover -- open terms.json 50000000000
-
-# Vendor, for each release
-git archive --format=tar.gz -o source.tar.gz v1.0.0
-npm run handover -- deposit 1 v1.0.0 source.tar.gz source.enc https://example.com/source.enc
-
-# Each custodian, with its copy of source.enc
-npm run handover -- confirm 1 source.enc
-
-# When the release is open: each custodian, then the customer
-npm run handover -- hand-over 1
-npm run handover -- recover 1 source.enc source.tar.gz
+npm run handover -- keygen                                  # writes handover.identity; back it up
+npm run handover -- publish                                 # the customer
+npm run handover -- publish https://custodian.example.com   # a custodian, with its service
 ```
 
-Customer and custodians should each keep a copy of the encrypted file. It is useless without the
-shares, and the shares are useless without it.
+**The customer** fills in [the terms](docs/terms.example.json), and proposes them with money for two
+yearly fees:
+
+```sh
+npm run handover -- open terms.json 20400000000
+```
+
+**The vendor** accepts, and adds a job to its release workflow. The commit is the one that the terms
+name.
+
+```sh
+npm run handover -- accept 12 terms.json
+```
+
+```yaml
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  escrow:
+    uses: nexbridge-xyz/handover/.github/workflows/deposit.yml@<commit>
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      agreement: 12
+      image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+      prepare: npm ci          # may use the network
+      build: npm run build     # may not
+      artifact: dist/app.mjs   # the file to ship; the job keeps it as software-12
+```
+
+A vendor with several customers uses a matrix of agreement numbers. The vendor also has to run
+`check-in 12` from time to time, because a deposit does not count as one.
+
+**A custodian** runs a service, behind a web server that adds https. The service checks and confirms
+deposits, keeps the encrypted files, and hands over its share when the contract has opened a release.
+
+```sh
+npm run handover -- serve 12 --port 8080 --files /srv/handover
+```
+
+A custodian without a service can `import` the job's artifact `handover-deposit-12`. At least one
+custodian needs a service, because the customer gets the encrypted files from there.
+
+**The customer** checks each file before it installs it, and has a daily job that tells what is due:
+
+```sh
+npm run handover -- check 12 app.mjs           # fails unless the source of this file is in escrow
+npm run handover -- due 12                     # fails if somebody has to act within 7 days
+npm run handover -- prove 12 3 proof.json      # a proof of deposit 3 for the auditor
+```
+
+**An auditor** needs neither a key nor an account:
+
+```sh
+npm run handover -- audit proof.json app.mjs
+```
+
+**When the vendor is gone**, the customer asks for the source, and gets it after the answer period:
+
+```sh
+npm run handover -- request 12
+npm run handover -- recover 12 source.tar.gz
+npm run handover -- rebuild source.tar.gz app.mjs
+```
+
+### What it costs
+
+Network fees in the recorded run, in XLM. Most of it is rent for about 60 days on the ledger. A
+custodian pays for its own transactions, so its fee has to cover them.
+
+| Publish keys | Open | Deposit | Confirm | Hand over a share | Everything else |
+| --- | --- | --- | --- | --- | --- |
+| 2.8 | 1.1 | 4.8 | 0.04 | 0.2 | below 0.001 |
 
 ## Limits
 
-- **Nobody checks what is inside.** Custodians confirm that their share and the file match the
-  deposit. They cannot see whether the file holds working source code, because then they could read
-  it. A vendor could deposit the wrong thing. Escrow agents solve this with a supervised build, which
-  is not part of this prototype.
-- **Colluding custodians can open the source.** As many as the threshold can do it at any time, off
-  chain. The contract says when they should act; it cannot stop them. Choose custodians that have no
-  reason to work together, and sign a contract with them.
-- **Too many lost custodians lose the source.** If fewer than the threshold still have their keys,
-  the deposit cannot be opened. Custodians are fixed when an agreement is opened. One that replaces
-  its key can open new deposits with it, but needs the old key for the old ones.
-- **The contract cannot tell absent from forgetful.** A vendor that forgets both to check in and to
-  answer a request loses its secret. Set long periods.
-- **The customer can close the agreement** and take its money back, including a fee set aside for a
-  deposit that is not confirmed yet.
-- **A share that was handed over is no longer secret from the customer.** What the customer may do
-  with the source is a matter for the licence, not for this contract.
-- **The parties trust the RPC server they use** to report keys and the state of the agreement.
-- **Ledger entries expire** after about 60 days without a write and then have to be restored, for a
-  fee. Check-ins extend the entries of the agreement and its protected deposit.
-- The archive is encrypted in memory in one piece, so it has to fit.
+What you have to trust:
 
-No vendor, customer or escrow agent has used this yet.
+- **GitHub**, for the build and for its signature. GitHub signs with RSA and Stellar accounts with
+  Ed25519, so both have to change before quantum computers can forge signatures. The secrecy of
+  deposits does not depend on either.
+- **The custodians not to act too early.** If enough of them publish their shares before the contract
+  allows it, the customer can read the source. Choose custodians that have no reason to do this
+  together, and sign a contract with them.
+- **The RPC server** that a party uses. A lying one could make custodians publish their shares too
+  early.
+- **The first publication of a party's keys.** Compare them over another channel.
+
+What a deposit does not show:
+
+- **A vendor can commit a finished program and have the build copy it.** The statement counts lines of
+  text and binary files, separately for what was committed and what `prepare` fetched. This gives such
+  a vendor away, but no program judges it.
+- **The image is named, not kept.** Save a copy with `docker save`.
+- Organisations on GitHub's paid plans can set up larger runners with images of their own. We have not
+  found out whether such a runner can take the name of the standard one. The token would not tell.
+- Submodules, Git LFS and dependencies from private servers are not supported yet.
+
+What can go wrong:
+
+- **A vendor that forgets** to check in and also to answer the request loses its secret. Set long
+  periods.
+- **Lost keys lose the source**: the customer's, or those of too many custodians. Custodians cannot be
+  replaced within an agreement.
+- **A stolen customer key** opens the source once a release has made the custodians' shares public,
+  even if the customer has replaced the key after the deposit was made.
+- **The customer can close the agreement** at any time and take back the money that is left.
+- Ledger entries are archived after about 60 days, unless they are extended. A check-in does this for
+  the agreement and its protected deposit. An archived entry can be restored for a fee.
+- Archives are encrypted in memory and may have up to 1 GiB.
 
 ## Related work
 
-- [Conditional Sealing](https://github.com/simbal21/conditional-sealing) also split a key and sealed
-  the shares with ML-KEM-768 and X25519, to be released on a condition checked on chain. Its author
-  retired it after finding no clean fit among 157 candidate customers and uses, and published why.
-  It aimed to remove the escrow agent. Handover gives agents and their customers a way to share the
-  work, and ties the vendor's fee to deposits that were confirmed.
+- [Conditional Sealing](https://github.com/simbal21/conditional-sealing) splits a key, seals the shares
+  with ML-KEM-768 and X25519, and releases them on a condition on chain. Its author retired it and
+  published why: no clean fit among 157 candidate customers and uses. Handover starts from a duty that
+  a regulator already imposes, and adds the proof that the deposit builds.
+- [CabinetPass escrow](https://github.com/CodeBreaker444/cabinetpass-escrow) is one vendor's public
+  repository of encrypted deposits, which GitHub Actions decrypts and builds with a key that is stored
+  there. Handover keeps no key at GitHub, and ties the build to the payment.
 - [CodeSafe](https://github.com/sharmaanika0010-droid/CodeSafe) is a student project for source-code
-  escrow on a local Ethereum chain, with a heartbeat and a single key vault.
-- [Lattice Will](https://github.com/Afar88/lattice-will), also in this hackathon, leaves
-  ML-KEM-768-sealed letters and funds to heirs.
+  escrow on a local Ethereum chain, with a heartbeat and a single vault for the key.
+- [Lattice Will](https://github.com/Afar88/lattice-will), also in this hackathon, leaves letters and
+  funds to heirs, sealed with ML-KEM-768.
 
 ## Development
 
-```sh
-cargo test                # 18 contract tests
-npm test                  # 6 encryption tests
-npm run typecheck
-npm run build:contract    # needs Stellar CLI 30.0.1; rebuilds wasm/handover.wasm
-npm run bindings          # regenerates src/generated/contract.ts
-```
-
-| Path | What |
-| --- | --- |
-| `contracts/handover` | The contract |
-| `src/envelope.ts` | Encryption |
-| `src/escrow.ts` | What each party does |
-| `src/scenario.ts` | The demo's story, shared by the terminal and the web page |
-| `src/cli/main.ts` | The command line |
-
-## Licence
+[AGENTS.md](AGENTS.md) has the commands, a map of the code and its rules.
+[docs/VERIFICATION.md](docs/VERIFICATION.md) lists each attack with the test that tries it.
 
 Apache-2.0. Made by NexBridge Inc., a Tokyo startup building blockchain infrastructure for licensed
 financial institutions.

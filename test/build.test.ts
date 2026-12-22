@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { sha256Hex } from "../src/bytes";
 import type { Recipe } from "../src/evidence";
 import { buildFromPack, buildRelease, inContainer, onThisComputer } from "../src/node/build";
+import { exportCommit } from "../src/node/git";
 
 const EXAMPLE = fileURLToPath(new URL("../examples/billing-engine", import.meta.url));
 const NODE_IMAGE =
@@ -43,6 +44,32 @@ test("the example builds from its pack alone, and gives the same file again", as
     await sha256Hex(rebuilt),
     "9a55889e662d423078be3d01d389ba0bb5eb4b1b5d3c1b779300c038404af41c",
   );
+});
+
+test("nothing that was committed can be kept out of a deposit unseen", async () => {
+  const checkout = await newDirectory({
+    ".gitattributes": "app/left-out.c export-ignore\napp/version.txt export-subst\n",
+    "app/left-out.c": "int important;\n",
+    "app/version.txt": "$Format:%H$\n",
+    "other/file": "x\n",
+  });
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], {
+      cwd: checkout,
+      encoding: "utf8",
+    });
+  git("init", "--quiet");
+  git("add", ".");
+  git("commit", "--quiet", "--message=Test");
+  await writeFile(join(checkout, "app/not-committed.c"), "");
+  const { directory, hash } = await exportCommit(checkout, "app");
+  temporary.push(directory, `${directory}.tar`);
+  assert.equal(hash, git("rev-parse", "HEAD").trim());
+  assert.deepEqual(await readdir(directory), ["left-out.c", "version.txt"]);
+  assert.equal(await readFile(join(directory, "version.txt"), "utf8"), "$Format:%H$\n");
+  const all = await exportCommit(checkout);
+  temporary.push(all.directory, `${all.directory}.tar`);
+  assert.deepEqual(await readdir(all.directory), [".gitattributes", "app", "other"]);
 });
 
 test("the contents tell written code, binaries and prepared files apart", async () => {

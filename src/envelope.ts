@@ -116,14 +116,23 @@ export async function open(
   context: SealContext,
 ): Promise<Bytes> {
   try {
-    const encapsulation = sealed.subarray(0, ENCAPSULATION_BYTES);
-    const ciphertext = copy(sealed.subarray(ENCAPSULATION_BYTES));
-    const { key, iv } = await sealingKey(xwing.decapsulate(encapsulation, secretKey), context);
-    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext));
+    const secret = xwing.decapsulate(sealed.subarray(0, ENCAPSULATION_BYTES), secretKey);
+    return await openWithSecret(sealed, secret, context);
   } catch (cause) {
     const reason = "This was not sealed to this key for this purpose, or it was changed";
     throw new VerificationError(reason, { cause });
   }
+}
+
+/** `secret` is what the message's encapsulation holds for its reader. */
+export async function openWithSecret(
+  sealed: Uint8Array,
+  secret: Uint8Array,
+  context: SealContext,
+): Promise<Bytes> {
+  const { key, iv } = await sealingKey(secret, context);
+  const ciphertext = copy(sealed.subarray(ENCAPSULATION_BYTES));
+  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext));
 }
 
 function archiveKey(custodiansSecret: Uint8Array, customerPart: Uint8Array): Promise<Bytes> {

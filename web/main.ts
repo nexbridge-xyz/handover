@@ -9,10 +9,10 @@ import type { Scene, Step } from "../src/scenario";
 globalThis.Buffer ??= Buffer;
 
 const CUSTODIAN_TEXT = {
-  sealed: "holds a sealed piece",
+  sealed: "holds a sealed share",
   confirmed: "checked and confirmed",
   unreachable: "offline",
-  "handed over": "handed its piece over",
+  "handed over": "handed its share over",
 };
 const VENDOR_TEXT = { present: "checking in", silent: "missed a check-in", gone: "no answer" };
 const STAGE_TEXT = [
@@ -67,7 +67,7 @@ function reset(): void {
   for (const id of ["lock-customer", "lock-custodians"]) element(id).classList.remove("turned");
   for (const item of custodians) {
     item.dataset.state = "idle";
-    item.querySelector("b")!.textContent = "no piece yet";
+    item.querySelector("b")!.textContent = "no share yet";
   }
 }
 

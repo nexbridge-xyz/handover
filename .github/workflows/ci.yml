@@ -1,5 +1,8 @@
-name: ci
+# The checks that AGENTS.md lists, on every push.
+name: Checks
+
 on: [push, pull_request]
+
 permissions:
   contents: read
 
@@ -7,30 +10,39 @@ jobs:
   contract:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install 1.97.0 --profile minimal --component rustfmt,clippy --target wasm32v1-none
-      - run: rustup default 1.97.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install # the one in rust-toolchain.toml
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
-      - name: The committed Wasm matches the source
+      - name: Get Stellar CLI 30.0.1
         run: |
-          mkdir -p "$RUNNER_TEMP/stellar"
-          curl -sSfL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz \
-            | tar xz -C "$RUNNER_TEMP/stellar"
-          export PATH="$RUNNER_TEMP/stellar:$PATH"
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o cli.tar.gz https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz
+          echo "48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f  cli.tar.gz" | sha256sum --check
+          tar xzf cli.tar.gz
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: The committed Wasm and its client are built from this contract
+        run: |
           npm run build:contract
-          git diff --exit-code -- wasm
+          npm run bindings
+          git diff --exit-code
 
   client:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
+      - run: npm test
+        working-directory: examples/billing-engine
       - run: npm run web:build

@@ -11,6 +11,7 @@ import {
   unlockArchive,
   type SealContext,
 } from "../src/envelope";
+import { openWithHalves } from "../src/quantum";
 
 const SOURCE = new TextEncoder().encode("export const answer = 42;\n");
 const CONTEXT: SealContext = {
@@ -77,6 +78,18 @@ test("a sealed message opens only for its reader and in its context", async () =
   for (const change of elsewhere) {
     await assert.rejects(open(sealed, reader.secretKey, { ...CONTEXT, ...change }), refused);
   }
+});
+
+test("somebody who breaks either ML-KEM-768 or X25519 cannot open a sealed message", async () => {
+  const reader = newKeypair();
+  const message = randomBytes(64);
+  const sealed = await seal(message, reader.publicKey, CONTEXT);
+  assert.deepEqual(
+    await openWithHalves(sealed, reader, ["ML-KEM-768", "X25519"], CONTEXT),
+    message,
+  );
+  await assert.rejects(openWithHalves(sealed, reader, ["X25519"], CONTEXT));
+  await assert.rejects(openWithHalves(sealed, reader, ["ML-KEM-768"], CONTEXT));
 });
 
 test("a changed sealed message does not open", async () => {

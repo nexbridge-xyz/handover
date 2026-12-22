@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -9,7 +11,7 @@ import { Custodian } from "../src/custodian";
 import { startService, type Service } from "../src/node/service";
 import { DiskStore } from "../src/node/store";
 import { encodeBundle } from "../src/release";
-import { HTTP } from "../src/transport";
+import { HTTP, httpTransport } from "../src/transport";
 import { AGREEMENT, archiveHash, newRelease, newSetting } from "./fixtures";
 
 const setting = await newSetting();
@@ -95,6 +97,26 @@ test("everything else is refused", async () => {
   assert.equal(await status("/deposits", { method: "POST", body: "{}" }), 400);
   const large = "x".repeat(300_000);
   assert.equal(await status("/deposits", { method: "POST", body: large }), 413);
+});
+
+test("a hostile service can neither flood nor stall those who use it", async () => {
+  const server = createServer((request, response) => {
+    response.writeHead(request.url!.endsWith("refused") ? 400 : 200);
+    if (request.url!.endsWith("stall")) return response.write("x");
+    const flood = () => {
+      while (!response.destroyed && response.write("x".repeat(1_000)));
+    };
+    response.on("drain", flood);
+    return flood();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const careful = httpTransport(5_000, 500);
+  await assert.rejects(careful.download(address, "flood"), /More than 5000 bytes/);
+  await assert.rejects(careful.download(address, "refused"), /More than 1000 bytes/);
+  await assert.rejects(careful.download(address, "stall"), /timeout/);
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
 });
 
 test("services on the internet must use https", async () => {

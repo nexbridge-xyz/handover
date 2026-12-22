@@ -43,7 +43,7 @@ test("a missed check-in lets the customer act", () => {
 test("the vendor hears of a request, and the customer of an open release", () => {
   const requested = list({ requested_at: NOW - 20n }, Stage.ReleaseRequested);
   assert.deepEqual(requested, ["50 vendor: check in"]);
-  assert.deepEqual(list({}, Stage.Released), ["0 customer: open the source with `recover`"]);
+  assert.deepEqual(list({}, Stage.Released), ["0 customer: recover the source"]);
 });
 
 test("the customer hears that the money runs out before the next fee", () => {

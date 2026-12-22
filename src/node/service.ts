@@ -5,10 +5,11 @@ import type { AddressInfo } from "node:net";
 import { pipeline } from "node:stream/promises";
 
 import type { Custodian } from "../custodian";
+import { collect, limited, TooLargeError } from "../files";
 import { decodeBundle } from "../release";
+import { MAX_FILE_BYTES } from "../transport";
 
 const MAX_BUNDLE_BYTES = 256 * 1024;
-const MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024;
 
 export interface ServiceOptions {
   port?: number;
@@ -36,7 +37,7 @@ export async function startService(
       (isNew) => isNew && wake(),
       (error: Error) => {
         if (response.headersSent) return response.destroy();
-        const status = error instanceof HttpError ? error.status : 400;
+        const status = statusOf(error);
         // The rest of the request may still be on its way. It is not wanted.
         return response.writeHead(status, { ...HEADERS, connection: "close" }).end(error.message);
       },
@@ -84,6 +85,11 @@ class HttpError extends Error {
   }
 }
 
+function statusOf(error: Error): number {
+  if (error instanceof HttpError) return error.status;
+  return error instanceof TooLargeError ? 413 : 400;
+}
+
 /** Everything here is public or encrypted, so web pages may read it. */
 const HEADERS = {
   "access-control-allow-origin": "*",
@@ -101,9 +107,8 @@ async function answer(
   const [, hash] = /^(?:GET|PUT) \/files\/([0-9a-f]{64})$/.exec(route) ?? [];
 
   if (route === "POST /deposits") {
-    const chunks: Uint8Array[] = [];
-    for await (const chunk of limited(request, MAX_BUNDLE_BYTES)) chunks.push(chunk);
-    await custodian.receive(decodeBundle(Buffer.concat(chunks).toString("utf8")));
+    const body = await collect(limited(request, MAX_BUNDLE_BYTES));
+    await custodian.receive(decodeBundle(new TextDecoder().decode(body)));
     response.writeHead(202, HEADERS).end("The archive may follow");
     return false;
   }
@@ -117,7 +122,7 @@ async function answer(
       return true;
     }
     if (!custodian.expects(hash)) throw new HttpError(403, "This file is not expected");
-    await custodian.files.save(hash, limited(request, MAX_ARCHIVE_BYTES));
+    await custodian.files.save(hash, limited(request, MAX_FILE_BYTES));
     response.writeHead(201, HEADERS).end("Kept");
     return true;
   }
@@ -127,13 +132,4 @@ async function answer(
     return false;
   }
   throw new HttpError(404, "There is nothing here");
-}
-
-async function* limited(request: IncomingMessage, limit: number): AsyncGenerator<Uint8Array> {
-  let bytes = 0;
-  for await (const chunk of request) {
-    bytes += chunk.length;
-    if (bytes > limit) throw new HttpError(413, `More than ${limit} bytes`);
-    yield chunk;
-  }
 }

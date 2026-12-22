@@ -1,8 +1,8 @@
 {
   "network": "testnet",
-  "recordedAt": "2026-12-22T05:28:58.691Z",
+  "recordedAt": "2026-12-22T05:49:41.933Z",
   "contract": "CDEGWJ27YILBPKFMXCFOZBHA4W6WYQ53KYDUJG7MV42BBPB3R4X4CYCM",
-  "agreement": 1,
+  "agreement": 7,
   "steps": [
     {
       "actor": "Everyone",
@@ -14,13 +14,13 @@
     },
     {
       "actor": "Customer",
-      "text": "opens agreement 1: 100 XLM to the vendor for source that builds",
-      "transaction": "0c086bf50b1e93ed6966a64800b0959073d603c4708e91b27e6fc33105d6b714"
+      "text": "opens agreement 7: 100 XLM to the vendor for source that builds",
+      "transaction": "b66aa0ccc347623339c471d423c0dc79894f9100ac92b248de172629df55ea90"
     },
     {
       "actor": "Vendor",
       "text": "accepts these exact terms",
-      "transaction": "557901d048ccb9a345177e42f2cb72b8c57bd60d5e6e0aeb941219ca0be3d383"
+      "transaction": "f2a82e9f86c847f48a9d71cc027766ddc0ec92732b8d59175260861399ad26cc"
     },
     {
       "actor": "Build server",
@@ -31,7 +31,7 @@
       "actor": "Build server",
       "text": "encrypts the source, seals a part of the key to each custodian and one to the customer, and gets a signed statement of what it built",
       "scene": {
-        "archive": "0bbe649d848da5238167a83c060bbf82c828e43af2a0595b15d17ee9dd76aa8ffe80a8292e613ba190c75df21565274b70fab9766cd7c75ba6b03f683adee21f0187f5e2ddfeb9ec2ae3fdd69e51a0f979f96f427312025dd5c1"
+        "archive": "514ccfaf85b276b7be217297bd4deedb825a0adb1baf2c96b5681ac230c3b348944e86e5df12304fefc03c15874fe265b2f23c35831d2d5b932486d605126ccddf4310c49f3ecfa908b57694fc2fc4deb09126cba9d8f5f2821c"
       }
     },
     {
@@ -41,7 +41,7 @@
     {
       "actor": "Custodian 1",
       "text": "checks the statement and its own share, and puts release 1.0.0 on the ledger as deposit 1",
-      "transaction": "6c62cb6f15f63a05cb7c41bb3871b7b482e6f62210a29c55309a787c71987488",
+      "transaction": "bfa4ff42592eccaa16e3c08ecdc0fb9865037d6d8bdf17113979d25be9748c8c",
       "scene": {
         "custodians": {
           "Custodian 1": "confirmed",
@@ -53,7 +53,7 @@
     {
       "actor": "Custodian 2",
       "text": "checks its own share and the same statement, and confirms deposit 1",
-      "transaction": "084ea9ed0e13c81f12f06f2e93bc10b6f6c95417782bb5a96ee0326ed257d9d5",
+      "transaction": "e9e71b4cb16b3d12e167e785e604e37283b78dba7369955911df3639f020365c",
       "scene": {
         "custodians": {
           "Custodian 2": "confirmed"
@@ -63,7 +63,7 @@
     {
       "actor": "Custodian 3",
       "text": "checks its own share and the same statement, and confirms deposit 1",
-      "transaction": "c58e93592ebe4209eee3327ca9f9f67a69aa03c7b845a0e0ae71519775419dfe",
+      "transaction": "b0acbaec772e85af54ffe55b0912fb2b96144189bc1d704e4367059652b0c4a6",
       "scene": {
         "custodians": {
           "Custodian 3": "confirmed"
@@ -73,12 +73,16 @@
     {
       "actor": "Contract",
       "text": "has paid the vendor 100 XLM upon the second confirmation",
-      "transaction": "084ea9ed0e13c81f12f06f2e93bc10b6f6c95417782bb5a96ee0326ed257d9d5"
+      "transaction": "e9e71b4cb16b3d12e167e785e604e37283b78dba7369955911df3639f020365c"
     },
     {
       "actor": "Customer",
       "text": "checks the program that it runs: its source is in deposit 1, built from commit 5ca1ab1",
       "chapter": "Can the customer rely on it?"
+    },
+    {
+      "actor": "Auditor",
+      "text": "checks the customer's proof of this: 3 custodians confirmed it, and 10 files build the program. The auditor cannot read them"
     },
     {
       "actor": "Customer",
@@ -93,7 +97,13 @@
     {
       "actor": "All custodians",
       "text": "put their shares together to read the source behind the customer's back",
-      "refusal": "These parts of the key do not open this archive"
+      "refusal": "These parts of the key do not open this archive",
+      "chapter": "Can anyone read it too early?"
+    },
+    {
+      "actor": "Attacker",
+      "text": "copies the sealed shares from the ledger and gets every X25519 key from a quantum computer",
+      "refusal": "None of them opens without the ML-KEM-768 key"
     },
     {
       "actor": "Vendor",
@@ -106,12 +116,12 @@
     {
       "actor": "Customer",
       "text": "asks for the source",
-      "transaction": "f363bad66bba907b1d82216d4ac4e4d2b072675eef486d435e770c507cab8862"
+      "transaction": "dfb359e731ce8214d14f13ec2f7a17fbb2656a9adb01b7fa803b59e3446f1462"
     },
     {
       "actor": "Vendor",
       "text": "checks in, which cancels the request",
-      "transaction": "84458dcab937a74277e3bc883f33292fabe6a60d2fe1592257c84a2045622b36",
+      "transaction": "bc589204cf8471a542a2536c70eebb44228bbe16878c64ec8eaf7831d0ed3f8f",
       "scene": {
         "vendor": "present"
       }
@@ -127,7 +137,7 @@
     {
       "actor": "Customer",
       "text": "asks again. The vendor has 20 seconds to answer, weeks in real life",
-      "transaction": "8fd3fe84b87fa96db5b40d21859f0b8298feb327c7685af3e10b981de8194359"
+      "transaction": "db6bc8794df987049af3b690a4eb2e2ceb960929eeb71fa6c80d9bc5d2683b66"
     },
     {
       "actor": "Custodian 1",
@@ -158,7 +168,7 @@
     {
       "actor": "Custodian 3",
       "text": "hands its share of deposit 1 over to the customer",
-      "transaction": "a97483eac4c18b7957fc43e71846e3498ecf0fccad2d2cf04046bd21ad05feac",
+      "transaction": "e35b2c672cfc48330d68a665d44fa5a6f1cb8791882b4d00c6c45a04a049e33b",
       "scene": {
         "custodians": {
           "Custodian 3": "handed over"
@@ -168,7 +178,7 @@
     {
       "actor": "Custodian 2",
       "text": "hands its share of deposit 1 over to the customer",
-      "transaction": "b007a60b3b65ab378579debe67eccc88aee8b9b505696c3cd6e99554b7c808d8",
+      "transaction": "4e115a8cff6c5d8e8ad6c96ecd0a1221103138e4c9422af74260c77555ade33b",
       "scene": {
         "custodians": {
           "Custodian 2": "handed over"
@@ -184,7 +194,7 @@
     },
     {
       "actor": "Customer",
-      "text": "builds it and gets the very program that it runs, SHA-256 9a55889e662d4230…"
+      "text": "builds it and gets SHA-256 9a55889e662d4230…, the very program that it runs"
     }
   ]
 }

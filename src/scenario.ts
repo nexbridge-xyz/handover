@@ -11,6 +11,7 @@ import { MemoryStore } from "./files";
 import { Identity } from "./identity";
 import type { Network } from "./networks";
 import { checkProof } from "./proof";
+import { openWithHalves } from "./quantum";
 import { openKeyPart, sealRelease, type Build } from "./release";
 import { StandInIssuer } from "./stand-in";
 import type { Transport } from "./transport";
@@ -76,8 +77,12 @@ export async function runScenario(
   const issuer = await StandInIssuer.create();
   const report = (actor: string, text: string, more: Partial<Step> = {}) =>
     theatre.report({ actor, text, ...more });
-  const refused = async (actor: string, text: string, attempt: Promise<unknown>) =>
-    report(actor, text, { refusal: await reasonForRefusal(attempt) });
+  const refused = async (
+    actor: string,
+    text: string,
+    attempt: Promise<unknown>,
+    more: Partial<Step> = {},
+  ) => report(actor, text, { refusal: await reasonForRefusal(attempt), ...more });
 
   // --- Everyone gets an account and publishes its keys. ---
   const newParty = async () => {
@@ -204,17 +209,34 @@ export async function runScenario(
       "tries to deposit an empty project, with a statement that it signed itself",
       transport.send(first.service.address, forged.bundle, forged.archive),
     );
+
+    // --- Nobody can read the source yet. ---
+    const { release, shares, customer_part } = await vendor.escrow.deposited(id, number);
+    const place = { ...vendor.escrow.place(id), archive: toHex(release.archive_hash) };
     const parts = await Promise.all(
       custodians.map(async ({ address, identity }, i) => {
-        const hash = toHex(bundle.sealed.release.archive_hash);
-        const context = { ...vendor.escrow.place(id), archive: hash, holder: address };
-        return (await openKeyPart(bundle.sealed.shares[i]!.sealed, identity, context)).part;
+        const context = { ...place, holder: address };
+        return (await openKeyPart(shares[i]!.sealed, identity, context)).part;
       }),
     );
     await refused(
       "All custodians",
       "put their shares together to read the source behind the customer's back",
       unlockArchive(archive, parts, randomBytes(32)),
+      { chapter: "Can anyone read it too early?" },
+    );
+    const sealedParts = [...shares.map(({ sealed }) => sealed), customer_part];
+    const withX25519Alone = [...custodians, customer].map(async ({ address, identity }, i) => {
+      const { data, key_id } = sealedParts[i]!;
+      const reader = await identity.encryptionKey(key_id);
+      return openWithHalves(data, reader, ["X25519"], { ...place, holder: address });
+    });
+    await refused(
+      "Attacker",
+      "copies the sealed shares from the ledger and gets every X25519 key from a quantum computer",
+      Promise.any(withX25519Alone).catch(() => {
+        throw new Error("None of them opens without the ML-KEM-768 key");
+      }),
     );
 
     // --- A missed check-in that turns out to be nothing. ---
@@ -258,7 +280,7 @@ export async function runScenario(
     if (!sameBytes(rebuilt, build.software)) throw new Error("The rebuilt software is different");
     report(
       "Customer",
-      `builds it and gets the very program that it runs, SHA-256 ${softwareHash.slice(0, 16)}…`,
+      `builds it and gets SHA-256 ${softwareHash.slice(0, 16)}…, the very program that it runs`,
     );
     return { contract: contractId, agreement: id };
   } finally {

@@ -1,11 +1,9 @@
 // What .github/workflows/deposit.yml runs in the vendor's repository: it builds
 // a release, seals it, and gives it to the custodians. Its input comes from
 // environment variables that the workflow sets.
-import { execFile } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { promisify } from "node:util";
 
 import { sha256Hex, toHex } from "../bytes";
 import { Escrow, Stage } from "../escrow";
@@ -13,8 +11,7 @@ import { TESTNET } from "../networks";
 import { encodeBundle, sealRelease, type Bundle } from "../release";
 import { HTTP } from "../transport";
 import { buildRelease } from "./build";
-
-const execute = promisify(execFile);
+import { exportCommit } from "./git";
 
 function variable(name: string, fallback?: string): string {
   const value = process.env[name]?.trim() || fallback;
@@ -53,19 +50,6 @@ async function checkAgreement(): Promise<void> {
   }
 }
 
-/** Copies the files of the commit, without the history. Returns the directory. */
-async function exportCommit(checkout: string, path: string): Promise<string> {
-  // Otherwise .gitattributes could quietly keep files out of the deposit.
-  const attributes = join(checkout, ".git", "info", "attributes");
-  await writeFile(attributes, "* -export-ignore -export-subst\n");
-  const directory = await mkdtemp(join(tmpdir(), "handover-source-"));
-  const archive = `${directory}.tar`;
-  const tree = path === "." ? "HEAD" : `HEAD:${path}`;
-  await execute("git", ["-C", checkout, "archive", "--format=tar", "-o", archive, tree]);
-  await execute("tar", ["-xf", archive, "-C", directory]);
-  return directory;
-}
-
 /** GitHub signs the audience, which holds the hash of our statement. */
 async function requestToken(audience: string): Promise<string> {
   const url = new URL(variable("ACTIONS_ID_TOKEN_REQUEST_URL"));
@@ -78,13 +62,12 @@ async function requestToken(audience: string): Promise<string> {
 
 async function main(): Promise<void> {
   await checkAgreement();
-  const checkout = variable("HANDOVER_SOURCE");
-  const commit = (await execute("git", ["-C", checkout, "rev-parse", "HEAD"])).stdout.trim();
-  const source = await exportCommit(checkout, variable("HANDOVER_PATH", "."));
-  console.log(`Building ${version} from commit ${commit}`);
+  const commit = await exportCommit(variable("HANDOVER_SOURCE"), variable("HANDOVER_PATH", "."));
+  console.log(`Building ${version} from commit ${commit.hash}`);
   const page = `${variable("GITHUB_SERVER_URL")}/${variable("GITHUB_REPOSITORY")}/actions/runs`;
   const run = `${page}/${variable("GITHUB_RUN_ID")}`;
-  const build = await buildRelease(source, { version, commit, run, recipe });
+  const options = { version, commit: commit.hash, run, recipe };
+  const build = await withoutCommands(() => buildRelease(commit.directory, options));
   const { bundle, archive } = await sealRelease(escrow, agreement, build, requestToken);
 
   const file = basename(recipe.artifact);
@@ -94,6 +77,17 @@ async function main(): Promise<void> {
   await report(`SHA-256 of ${file}, the file to ship: ${await sha256Hex(build.software)}`);
   await report(`SHA-256 of the encrypted source: ${toHex(bundle.sealed.release.archive_hash)}`);
   await sendToCustodians(bundle, archive);
+}
+
+/** What the vendor's commands print must not work as a command to GitHub. */
+async function withoutCommands<T>(work: () => Promise<T>): Promise<T> {
+  const token = randomUUID();
+  console.log(`::stop-commands::${token}`);
+  try {
+    return await work();
+  } finally {
+    console.log(`::${token}::`);
+  }
 }
 
 /** Writes files that the workflow keeps as an artifact. */
@@ -114,15 +108,20 @@ async function sendToCustodians(bundle: Bundle, archive: Uint8Array): Promise<vo
     try {
       await HTTP.send(service, bundle, archive);
       accepted++;
-      await report(`${service} has it.`);
+      await report(`${quoted(service)} has it.`);
     } catch (error) {
-      await report(`${service} did not take it: ${(error as Error).message}`);
+      await report(`${quoted(service)} did not take it: ${quoted((error as Error).message)}`);
     }
   }
   if (accepted) return;
   const advice = `Give the artifact \`handover-deposit-${agreement}\` of this run to a custodian.`;
   if (services.length) throw new Error(`No custodian has the release. ${advice}`);
   await report(`These custodians have no service. ${advice}`);
+}
+
+/** For text from a custodian, so that nobody takes it for ours. */
+function quoted(text: string): string {
+  return `\`${text.replace(/[^ -_a-~]/g, " ").slice(0, 200)}\``;
 }
 
 /** Shows a line in the log and on the page of the run. */

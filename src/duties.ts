@@ -19,7 +19,7 @@ export function duties(agreement: Agreement, stage: Stage, now: bigint): Duty[] 
       return [{ who: "vendor", what: "check in, or the source goes to the customer", by }];
     }
     case Stage.Released:
-      return [{ who: "customer", what: "open the source with `recover`", by: now }];
+      return [{ who: "customer", what: "recover the source", by: now }];
     case Stage.Ended:
       return funds > 0n ? [{ who: "customer", what: "take the rest of the money back", by: now }] : [];
   }
