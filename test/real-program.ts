@@ -51,6 +51,11 @@ const { archive, shares, customerPart } = await lockArchive(build.source, 3, 2);
 const opened = await unlockArchive(archive, [shares[0]!, shares[2]!], customerPart);
 const [again, rebuildTime] = await timed(() => buildFromPack(opened));
 
+if (process.env.KEEP) {
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync("/tmp/first.bin", build.software);
+  writeFileSync("/tmp/second.bin", again);
+}
 const { committed, prepared } = build.contents;
 const lines = Object.values(committed.lines).reduce((sum, value) => sum + value, 0);
 const isSame = (await sha256Hex(again)) === (await sha256Hex(build.software));

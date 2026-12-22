@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [handover, fineract]
+        program: [btcpayserver]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -28,3 +28,6 @@ jobs:
       - run: npm run real-program -- "$PROGRAM"
         env:
           PROGRAM: ${{ matrix.program }}
+          KEEP: 1
+      - run: mkdir /tmp/a /tmp/b && tar -xf /tmp/first.bin -C /tmp/a && tar -xf /tmp/second.bin -C /tmp/b && { diff -rq /tmp/a /tmp/b || true; } && find /tmp/a -type f | wc -l && for f in $(cd /tmp/a && find . -name '*.json' -newermt 1970-01-02); do echo "$f"; done; diff /tmp/a/BTCPayServer.staticwebassets.endpoints.json /tmp/b/BTCPayServer.staticwebassets.endpoints.json | cut -c1-600 | head -8
+        if: always()
