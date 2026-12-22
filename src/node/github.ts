@@ -11,7 +11,6 @@ import { decodeBundle } from "../release";
 import type { BuildServer } from "../scenario";
 
 const WORKFLOW = "example-release.yml";
-const SOFTWARE = "billing-engine.mjs";
 
 async function gh(...args: string[]): Promise<string> {
   const { stdout } = await promisify(execFile)("gh", args);
@@ -36,13 +35,12 @@ export async function githubBuildServer(repository: string): Promise<BuildServer
       await gh("run", "watch", run, ...where, "--exit-status");
       const directory = await mkdtemp(join(tmpdir(), "handover-"));
       try {
-        await gh("run", "download", run, ...where, "--dir", directory);
-        const read = (artifact: string, name: string) =>
-          readFile(join(directory, `${artifact}-${agreement}`, name));
+        await gh("release", "download", `agreement-${agreement}`, ...where, "--dir", directory);
+        const read = (name: string) => readFile(join(directory, name));
         return {
-          software: await read("software", SOFTWARE),
-          bundle: decodeBundle(String(await read("handover-deposit", "bundle.json"))),
-          archive: await read("handover-deposit", "archive"),
+          software: await read("billing-engine.mjs"),
+          bundle: decodeBundle(String(await read("bundle.json"))),
+          archive: await read("archive"),
           log,
         };
       } finally {

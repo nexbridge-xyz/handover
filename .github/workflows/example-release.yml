@@ -1,9 +1,9 @@
-# Puts the example in this repository in escrow, as a vendor's release workflow
-# would. The agreement has to name this repository and the workflow at the commit
-# below. Vendors usually start this with a tag instead, and take the version from
-# it: see the README.
+# Releases the example in this repository, as a vendor's workflow would: puts it
+# in escrow, then ships the very file that the escrow job has built. The
+# agreement has to name this repository and the workflow at the commit below.
+# Vendors usually start this with a tag instead: see the README.
 name: Example release
-run-name: Escrow for agreement ${{ inputs.agreement }}
+run-name: Release for agreement ${{ inputs.agreement }}
 
 on:
   workflow_dispatch:
@@ -12,6 +12,8 @@ on:
         description: Number of the agreement on testnet
         type: number
         required: true
+
+permissions: {}
 
 jobs:
   escrow:
@@ -26,3 +28,29 @@ jobs:
       image: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
       build: node build.mjs
       artifact: dist/billing-engine.mjs
+
+  ship:
+    needs: escrow
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+      # The sealed deposit goes along, because the example's custodians have no
+      # service on the internet. It is encrypted, so everyone may have it.
+      - run: gh release create "$TAG" billing-engine.mjs archive bundle.json --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: agreement-${{ inputs.agreement }}
+          TITLE: billing-engine 1.0.0 for agreement ${{ inputs.agreement }}
+          NOTES: |
+            The example that this repository uses to show source-code escrow.
+
+            - `billing-engine.mjs` is the program that the customer runs.
+            - `archive` is the source that GitHub built it from, encrypted.
+            - `bundle.json` has the sealed shares of the key and the statement that GitHub signed.
+
+            [The build](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
