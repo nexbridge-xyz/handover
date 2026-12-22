@@ -51,6 +51,6 @@ jobs:
 
             - `billing-engine.mjs` is the program that the customer runs.
             - `archive` is the source that GitHub built it from, encrypted.
-            - `bundle.json` has the sealed shares of the key and the statement that GitHub signed.
+            - `bundle.json` has the sealed shares of the key, and what GitHub signed, encrypted too.
 
             [The build](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
