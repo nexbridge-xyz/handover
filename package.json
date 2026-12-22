@@ -13,6 +13,7 @@
     "deposit": "tsx src/node/action.ts",
     "verify": "tsx src/verify.ts",
     "test": "tsx --test test/*.test.ts",
+    "real-program": "tsx test/real-program.ts",
     "typecheck": "tsc --noEmit",
     "web": "vite web",
     "web:build": "vite build web --base ./",

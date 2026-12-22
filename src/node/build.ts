@@ -15,10 +15,12 @@ import type { Build } from "../release";
 export type Run = (directory: string, command: string, network: boolean) => Promise<void>;
 
 /**
- * Docker Official Images have no slash in their name. The vendor cannot publish
- * one, so it cannot hide part of its software in the image.
+ * Docker Official Images have no slash in their name, and Microsoft has its own
+ * registry for .NET. The vendor cannot publish an image in either place, so it
+ * cannot hide part of its software in the image.
  */
-const OFFICIAL_IMAGE = /^[a-z0-9][a-z0-9._-]*(:[\w.-]+)?@sha256:[0-9a-f]{64}$/;
+const OFFICIAL_IMAGE =
+  /^([a-z0-9][a-z0-9._-]*|mcr\.microsoft\.com\/dotnet\/sdk)(:[\w.-]+)?@sha256:[0-9a-f]{64}$/;
 
 /** Runs commands in containers that see nothing of this computer but the directory. */
 export function inContainer(image: string): Run {
