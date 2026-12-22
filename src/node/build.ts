@@ -91,7 +91,8 @@ export function buildFromPack(packed: Uint8Array, runner = inContainer): Promise
     await writeFile(archive, packed);
     const directory = join(temporary, "unpacked");
     await mkdir(directory);
-    await run("tar", ["-xzf", archive, "-C", directory]);
+    // Root would otherwise get files that belong to the user who packed them.
+    await run("tar", ["--no-same-owner", "-xzf", archive, "-C", directory]);
     const recipe: Recipe = JSON.parse(await readFile(join(directory, "recipe.json"), "utf8"));
     const source = join(directory, "source");
     if (await exists(join(source, recipe.artifact))) {

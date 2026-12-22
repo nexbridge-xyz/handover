@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -128,6 +128,7 @@ test("only Docker Official Images with a digest are used", () => {
 });
 
 const hasDocker = spawnSync("docker", ["info"]).status === 0;
+const isRoot = userInfo().uid === 0;
 
 test("the container has no network and sees nothing else", { skip: !hasDocker }, async () => {
   const source = await newDirectory({ "main.txt": "source\n" });
@@ -142,4 +143,12 @@ test("the container has no network and sees nothing else", { skip: !hasDocker },
     build(source, { build: "wget -q -T 5 -O app https://registry.npmjs.org/" }),
     /^Error: `wget .*` failed with status 1$/,
   );
+});
+
+// Root may enter every directory, but not in a container that has no capabilities.
+test("root can build what another user packed", { skip: !hasDocker || !isRoot }, async () => {
+  const source = await newDirectory({ "main.txt": "source\n" });
+  const recipe = { prepare: "chown -R 1001 . && chmod 700 .", build: "cp main.txt app" };
+  const release = await build(source, recipe, here);
+  assert.deepEqual(await buildFromPack(release.source), release.software);
 });
