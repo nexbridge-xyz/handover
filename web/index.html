@@ -98,7 +98,16 @@
               >larger non-bank lenders</a
             >
             (paragraph 105). Every update has to go into their escrow, unless they protect themselves
-            in another way.
+            in another way. In Malaysia, the source of critical systems must
+            <a href="https://www.bnm.gov.my/documents/20124/938039/pd-rmit-sep26.pdf"
+              >stay accessible</a
+            >
+            (paragraph 10.12c). Singapore's
+            <a
+              href="https://www.mas.gov.sg/-/media/mas/regulations-and-financial-stability/regulatory-and-supervisory-framework/risk-management/trm-guidelines-18-january-2021.pdf"
+              >guidelines</a
+            >
+            tell financial institutions to assess whether they need an escrow (paragraph 5.3.4).
           </p>
           <p>
             An escrow only helps if the source in it can be built. In 2009 the escrow agent Iron
@@ -193,13 +202,23 @@
 
       <section class="split">
         <h2>Why post-quantum</h2>
-        <p>
-          The sealed shares of the key sit on a public ledger for years. Anyone can copy them today
-          and wait for a quantum computer that breaks today's key exchange. They are therefore
-          sealed with ML-KEM-768 and X25519 together. In every run on this page an attacker is given
-          all X25519 keys, and still opens nothing. Replacing a published key takes an ML-DSA-65
-          signature, which the contract checks.
-        </p>
+        <div>
+          <p>
+            The sealed shares of the key sit on a public ledger for years. Anyone can copy them today
+            and wait for a quantum computer that breaks today's key exchange. They are therefore
+            sealed with ML-KEM-768 and X25519 together. In every run on this page an attacker is
+            given all X25519 keys, and still opens nothing.
+          </p>
+          <p>
+            Stellar's own
+            <a
+              href="https://stellar.org/blog/foundation-news/introducing-the-quantum-preparedness-plan"
+              >quantum plan</a
+            >
+            protects signatures. Handover uses that part, too: replacing a published key takes an
+            ML-DSA-65 signature, which the contract checks. What it adds is the other half, secrecy.
+          </p>
+        </div>
       </section>
 
       <section class="split">

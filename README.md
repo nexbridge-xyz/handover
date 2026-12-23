@@ -15,6 +15,10 @@ gets source code that is known to build the very program it runs. Until then nob
 ## The problem
 
 When a software vendor goes out of business, nobody can fix the program that its customers run on.
+This is not rare. Of the business locations that opened in the US information sector in the year to
+March 2016, [30.5%](https://www.bls.gov/bdm/us_age_naics_51_table7.txt) were still open ten years
+later.
+
 The usual answer is escrow: an agent keeps the source and releases it under agreed conditions. Two
 things are wrong with that.
 
@@ -51,11 +55,23 @@ and it has to act.
 - **The shares are sealed for decades.** They lie on a public ledger, where anyone can copy them today
   and wait for a quantum computer. They are sealed with ML-KEM-768 and X25519 together.
 
+## What is new
+
+Escrow is old, and so are the parts of Handover: secret sharing, encryption, signed builds. New is
+what they do together.
+
+| | Escrow with an agent | Handover |
+| --- | --- | --- |
+| Does the source build? | Somebody tests some of the deposits, for an extra fee. | Every release is built first. The vendor is paid for the proof, not for the deposit. |
+| Who can read it before a release? | The agent, and whoever tests it. | No person. Even all custodians together cannot open it. |
+| Who notices that the vendor is gone? | The agent has to find out, and to act. | A clock in a contract whose rules nobody can change. |
+| Is the source of the very file that I run in there? | Ask the agent. | `check` tells, on any day. |
+
 ## Who it is for
 
 | Who | Why |
 | --- | --- |
-| **Customers** that depend on a small vendor | Some must have this. India's central bank tells [payment system operators](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13751) (paragraph 17c) to get the source of every critical application that they buy, or to put it in escrow. The same goes for [larger non-bank lenders](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13592) (paragraph 105), who may also protect themselves in another way, and whose escrow must include every update. There were [431](https://rbi.org.in/scripts/PublicationsView.aspx?id=23641) of these lenders in March 2025, some of them exempt. |
+| **Customers** that depend on a small vendor | Some must have this. India's central bank tells [payment system operators](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13751) (paragraph 17c) to get the source of every critical application that they buy, or to put it in escrow. The same goes for [larger non-bank lenders](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13592) (paragraph 105), who may also protect themselves in another way, and whose escrow must include every update. There were [431](https://rbi.org.in/scripts/PublicationsView.aspx?id=23641) of these lenders in March 2025, some of them exempt. In Malaysia, financial institutions must have the makers of their critical systems ensure that the [source stays accessible](https://www.bnm.gov.my/documents/20124/938039/pd-rmit-sep26.pdf) (paragraph 10.12c). Singapore's [guidelines](https://www.mas.gov.sg/-/media/mas/regulations-and-financial-stability/regulatory-and-supervisory-framework/risk-management/trm-guidelines-18-january-2021.pdf) tell them to assess whether an escrow should be in place (paragraph 5.3.4). |
 | **Vendors** that want to win such customers | One job in the pipeline, which needs no wallet and no secret. The customer pays for it, and nobody sees the source. |
 | **Escrow agents, law firms, auditors** | They act as custodian or arbiter. A small program does a custodian's work and is paid for each release. |
 
@@ -185,11 +201,28 @@ GitHub's [artifact attestations](https://docs.github.com/en/actions/concepts/sec
 are made for this too, but a private repository needs GitHub Enterprise Cloud for them. The token
 works on every plan.
 
-### Why a ledger
+### What it uses of Stellar
 
 The payment, the proof and the clock have to be in one place that none of the parties runs. The
 vendor is paid at the moment when the last confirmation arrives. A missed check-in is a fact that
 nobody has to report and nobody can deny. An auditor can check a deposit without asking anyone.
+
+| From Stellar | What for |
+| --- | --- |
+| A contract without an owner or an upgrade | It holds the money, and pays by the terms that customer and vendor signed. |
+| Stellar's assets | The fees. The terms name the token, for example USDC. |
+| The ledger's time | Check-ins, the time to answer, and fee periods. |
+| SHA-256 in the contract | A custodian is paid only for the very share that it was given. |
+| ML-DSA-65 in the contract, since Protocol 30 | Nobody replaces a party's published keys without its post-quantum signature. |
+
+### Stellar's quantum plan, and what this adds
+
+Stellar's [Quantum Preparedness
+Plan](https://stellar.org/blog/foundation-news/introducing-the-quantum-preparedness-plan) is about
+signatures, that is, about who may act. Contracts can check ML-DSA since this year, and accounts are to
+follow in 2027. The plan does not deal with what has to stay secret on a public ledger. A signature has
+to be safe on the day when it is checked, but a secret for as long as somebody keeps a copy. Handover
+uses Stellar's part for the parties' keys, and adds the other part: secrecy, with ML-KEM-768 and X25519.
 
 ## Use it with your own release
 
