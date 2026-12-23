@@ -35,6 +35,8 @@ and it has to act.
 
 ## What Handover does
 
+![The source code is drawn as a blueprint. The vendor has it. GitHub's machine, unplugged from the network, builds the program from it. A vault with two keyholes keeps it: you hold one key, and three custodians hold the pieces of the other. Under the street, a contract on Stellar holds the money, the clock and the rules.](docs/how-it-works.png)
+
 - **Every release is built before it is locked away.** The vendor adds one job to its release
   pipeline. On GitHub's machine the job packs the source, builds the program from that pack alone
   without a network, encrypts the pack, and has GitHub sign a statement about all of it. No person
