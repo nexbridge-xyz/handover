@@ -53,34 +53,41 @@ the encrypted source and the sealed shares.
 ## From another repository
 
 On 28 December 2026 we followed [Use it with your own release](../README.md#use-it-with-your-own-release)
-command by command, from a fresh clone of this repository. The vendor was a new private repository in
-another GitHub account of ours, with a small program that uses one package from npm. It needed nothing
-but the file for the workflow: no secret, and no change of its settings. Customer, vendor, arbiter and
-three custodians each had a key and a folder of their own. The transactions are for agreement 29:
+command by command. The vendor was a new private repository in another GitHub account of ours, with a
+small program that uses one package from npm. It needed nothing but the file for the workflow: no
+secret, and no change of its settings. The customer and two custodians each had a fresh machine, one of
+GitHub's, and met the others only on the ledger and on the internet. The transactions are for
+agreement 31:
 
 | Step | Where to see it |
 | --- | --- |
-| Customer opens agreement 29, which names the private repository | [`open`](https://stellar.expert/explorer/testnet/tx/d7fa860646a8baa86d4fbe6072b4fcd63fb5197a2c60d80fe61cbbaa1dadf263) |
-| Vendor accepts it | [`accept`](https://stellar.expert/explorer/testnet/tx/39d9ae3f62cba6761a0b6049684776f2db194abecdf34984b0872a51b348332e) |
-| The vendor's repository calls [deposit.yml](../.github/workflows/deposit.yml) of this one. GitHub builds the release, seals it and signs | [outside-run/proof.json](outside-run/proof.json), because the log is private |
-| Custodian 1 imports the job's files, checks them, and makes deposit 1 | [`deposit`](https://stellar.expert/explorer/testnet/tx/80af19f815f7f176ba46bd7e57a7937e35f4acfb013aa3f11d432cacd4303b5f) |
-| Custodian 2 does the same and confirms. The contract pays the vendor 100 XLM | [`confirm`](https://stellar.expert/explorer/testnet/tx/e24eaaf1fb92612b925b0f3a2c5da81cb19645d9f823b8f7ea8665626b386b1c) |
-| Custodian 3 confirms as well | [`confirm`](https://stellar.expert/explorer/testnet/tx/5fa0e08823e42341e8a38be3edbda3bb0d639fd884cf15e27bbb2674d9589773) |
-| Vendor misses its check-in, and the customer asks for the source | [`request_release`](https://stellar.expert/explorer/testnet/tx/7bdffa3ac2fbb015c82abaab11e5f93cf4da207ddb84fc6fea852e6f7ad2e7b5) |
-| Vendor does not answer in time, and custodian 2 hands its share over | [`hand_over`](https://stellar.expert/explorer/testnet/tx/af6abc704ddb2b7f3c892c11b4f928e31f71a9be3d5a790da814e0d937379516) |
-| Custodian 1 hands its share over as well | [`hand_over`](https://stellar.expert/explorer/testnet/tx/118adaa6804c86c7f0d6ab145608b6f4a4bc6955aa08c685ac08ae754993f294) |
+| Custodian 1 publishes its keys, and the https address of its service | [`publish_profile`](https://stellar.expert/explorer/testnet/tx/930f1aa612df8b92acc24b10184132a7d8638bbcc2467e001db5e7db30b6c680) |
+| Customer opens agreement 31, which names the private repository | [`open`](https://stellar.expert/explorer/testnet/tx/5651458a85a9315281485fe3fa7d026f6e48934e0c0340de5f0d94d5150dab4f) |
+| Vendor accepts it | [`accept`](https://stellar.expert/explorer/testnet/tx/93a12f57bc8ffe9fbb1a8aed91f230630ceff97aeccdd0ae4267de120441e22d) |
+| The vendor's repository calls [deposit.yml](../.github/workflows/deposit.yml) of this one. GitHub builds the release, seals it, signs, and sends it to custodian 1's address | [outside-run/proof.json](outside-run/proof.json), because the log is private |
+| Custodian 1 checks it and makes deposit 1, five seconds after GitHub has signed | [`deposit`](https://stellar.expert/explorer/testnet/tx/fc7045bca55f7b74f7e7c8485be84681dbd637f37c42ee4b302c9de4fb69b1fd) |
+| Custodian 2, which has no address, gets the files from custodian 1 and confirms. The contract pays the vendor 100 XLM | [`confirm`](https://stellar.expert/explorer/testnet/tx/05f198d59a20e9fd9f6f53fe0c82da3e70916a94351919b1f6d064800a4d974d) |
+| Vendor misses its check-in, and the customer asks for the source | [`request_release`](https://stellar.expert/explorer/testnet/tx/000ce12e15779b8ba65a7263ae5e6fcb91e7f4d895005cd824b93951157340fa) |
+| Vendor does not answer in time, and custodian 1 hands its share over | [`hand_over`](https://stellar.expert/explorer/testnet/tx/9846a824fd15ef0a578edf26461984bc090b4881467f5597fb873e546e2cb777) |
+| Custodian 2 hands its share over as well | [`hand_over`](https://stellar.expert/explorer/testnet/tx/558a3b4da2443e4e97f544990080014e7564b0729dcb3b49e267f5af79c7d2fb) |
 
-The customer then opened the source and built it again, which gave the very file that the vendor had
-shipped. Everyone can check what GitHub signed about it:
+The vendor had given the customer nothing but the program. The customer got the encrypted source from
+custodian 1, opened it and built it again, which gave the very file that the vendor had shipped. Everyone
+can check what GitHub signed about it:
 
 ```sh
 npm run handover -- audit docs/outside-run/proof.json
 ```
 
-Some things were not as in real life. We played every party, on one computer. The periods were minutes
-instead of days. No custodian had a service on the internet: they got the job's files by hand, and
-custodian 1 served the customer on the same computer. A new branch started the release instead of a tag,
-because our access to that repository did not cover tags.
+Some things were not as in real life. We played every party. The periods were minutes instead of days.
+Custodian 1's address was a temporary one from
+[Cloudflare's tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), and was closed
+after ten minutes. Custodian 3 only published its keys, because two are enough. A new branch started the
+release instead of a tag, because our access to that repository did not cover tags.
+
+Earlier that day we had tried it without any such address, for agreement 29. Each custodian imported the
+job's files by hand, and [deposited](https://stellar.expert/explorer/testnet/tx/80af19f815f7f176ba46bd7e57a7937e35f4acfb013aa3f11d432cacd4303b5f)
+or confirmed them. That customer got its source as well.
 
 ## Who might cheat, and what stops it
 
@@ -149,8 +156,7 @@ cargo install cargo-mutants && cargo mutants -d contracts/handover
 
 - The whole workflow has run at GitHub for two small programs of ours only. For
   [seven real programs](RECIPES.md), the run left out the ledger and GitHub's signature.
-- The custodians of these runs had no public address, so the job could not send them the deposit. We
-  passed it on. The tests cover the sending, but only on one computer.
+- No custodian's service has been on the internet for longer than ten minutes, or got more than 5 MB there.
 - There was no audit of the contract or of the encryption.
 - No vendor, customer or escrow agent has tried it.
 - The fees in the README are those of testnet.

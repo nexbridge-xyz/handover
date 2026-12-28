@@ -230,7 +230,8 @@ uses Stellar's part for the parties' keys, and adds the other part: secrecy, wit
 ## Use it with your own release
 
 Everything runs on testnet. We followed these steps ourselves on 28 December 2026, for
-[a private repository in another GitHub account](docs/VERIFICATION.md#from-another-repository).
+[a private repository in another GitHub account](docs/VERIFICATION.md#from-another-repository), with the
+customer and two custodians on machines of their own.
 
 Each party keeps its Stellar key in `HANDOVER_SECRET`. The customer and the custodians also need an
 identity file with their post-quantum keys:
@@ -286,6 +287,10 @@ deposits, keeps the encrypted files, and hands over its share when the contract 
 ```sh
 npm run handover -- serve 12 --port 8080 --files /srv/handover
 ```
+
+For a first try, [Cloudflare's tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+can be that web server. `cloudflared tunnel --url http://127.0.0.1:8080` prints a temporary https address
+to `publish`, and needs no account. We used it too.
 
 A custodian without a service can `import` the job's artifact `handover-deposit-12`, and run `serve` on
 its own computer when a release has opened, to hand over its share. At least one custodian needs a
