@@ -77,7 +77,7 @@ what they do together.
 | **Vendors** that want to win such customers | One job in the pipeline, which needs no wallet and no secret. The customer pays for it, and nobody sees the source. |
 | **Escrow agents, law firms, auditors** | They act as custodian or arbiter. A small program does a custodian's work and is paid for each release. |
 
-## Try it
+## How to run
 
 Needs [Node.js](https://nodejs.org) 22.12 or later, and nothing else. Every party is played by a new
 testnet account, so there is nothing to configure.
