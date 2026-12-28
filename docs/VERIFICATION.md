@@ -15,7 +15,8 @@ It sends nothing and needs no keys of yours. It checks that
 
 ## The recorded run
 
-The page plays this run, and so does the film. On 22 December 2026,
+The [details page](https://nexbridge-xyz.github.io/handover/details.html) lists the steps of this run,
+and lets you check it. On 22 December 2026,
 `npm run demo -- --github nexbridge-xyz/handover --docker --record` had GitHub build the
 [example](../examples/billing-engine) with [example-release.yml](../.github/workflows/example-release.yml),
 and played everyone else with new keys. The transactions are for agreement 20 of the contract

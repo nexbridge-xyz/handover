@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How Handover works in detail</title>
+    <meta
+      name="description"
+      content="Who can do what, what the contract on Stellar does, why it is post-quantum, and a recorded run that you can check in your browser."
+    />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./details.css" />
+    <script type="module" src="./details.ts"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <p class="name"><a href="./">Handover</a> <span>source-code escrow on Stellar</span></p>
+      <a href="https://youtu.be/N44P19fSsAc">Film</a>
+      <a href="./details.html" aria-current="page">Details</a>
+      <a href="https://github.com/nexbridge-xyz/handover">Code</a>
+    </header>
+
+    <main>
+      <h1>How it works in detail</h1>
+      <a class="picture" href="./how-it-works.png">
+        <img
+          src="/how-it-works.png"
+          width="1920"
+          height="820"
+          alt="The vendor has the source code, drawn as a blueprint. 1, prove: GitHub's machine, unplugged from the network, builds the program from it. 2, lock: a safe with two keyholes keeps the source. You hold one key, and three custodians hold the pieces of the other. 3: a contract on Stellar holds the money, the clock and the rules."
+        />
+      </a>
+
+      <section class="split">
+        <h2><span class="number">1</span> Prove</h2>
+        <div>
+          <p>
+            One job in the vendor's pipeline. It needs no wallet and no secret, and it runs with each
+            release.
+          </p>
+          <pre class="code">escrow:
+  uses: nexbridge-xyz/handover/.github/workflows/deposit.yml@&lt;commit&gt;
+  permissions: { contents: read, id-token: write }
+  with:
+    agreement: 12
+    image: node:22-alpine@sha256:83d9…
+    prepare: npm ci
+    build: npm run build
+    artifact: dist/app.mjs</pre>
+          <p>
+            On GitHub's machines, its code has built
+            <a href="https://github.com/nexbridge-xyz/handover/blob/main/docs/RECIPES.md"
+              >real programs in seven languages</a
+            >
+            from their packs alone. One of them is Apache Fineract, a core banking system with 1.4
+            million lines.
+          </p>
+          <p>
+            The customer can check in its own pipeline that the source of the very file it is about
+            to install is in escrow.
+          </p>
+        </div>
+      </section>
+
+      <section class="split">
+        <h2><span class="number">2</span> Lock</h2>
+        <div>
+          <p>
+            It takes two keys, like a safe-deposit box. The customer holds one. The other is split into
+            shares, one for each custodian, and any two of three make it whole.
+          </p>
+          <dl class="rules">
+            <dt>The custodians</dt>
+            <dd>cannot open a deposit, not even all of them together.</dd>
+            <dt>The customer</dt>
+            <dd>
+              cannot open it alone. The contract tells the custodians when the vendor has missed a
+              check-in and has not answered, or when the arbiter orders a release.
+            </dd>
+            <dt>The vendor</dt>
+            <dd>
+              cannot deposit junk and be paid. Custodians confirm only what GitHub's own machine
+              built from the deposit, without a network.
+            </dd>
+          </dl>
+        </div>
+      </section>
+
+      <section class="split">
+        <h2><span class="number">3</span> Contract on Stellar</h2>
+        <div>
+          <p>
+            <a
+              href="https://stellar.expert/explorer/testnet/contract/CDEGWJ27YILBPKFMXCFOZBHA4W6WYQ53KYDUJG7MV42BBPB3R4X4CYCM"
+              >The contract</a
+            >
+            has no owner, no way to upgrade it, and no key that opens anything.
+          </p>
+          <dl class="rules">
+            <dt>Money</dt>
+            <dd>
+              The customer pays in. The confirmation that reaches the threshold pays the vendor, and
+              each custodian is paid for a genuine share.
+            </dd>
+            <dt>Time</dt>
+            <dd>
+              It runs by the ledger's clock. A vendor that misses a check-in still has a fixed time to
+              answer. After that nobody can stop the release.
+            </dd>
+            <dt>Shares</dt>
+            <dd>
+              The ledger keeps SHA-256 of each share, so a custodian cannot hand over one that it made
+              up.
+            </dd>
+            <dt>Keys</dt>
+            <dd>
+              Replacing a published key takes an ML-DSA-65 signature, which the contract checks
+              itself.
+            </dd>
+          </dl>
+        </div>
+      </section>
+
+      <section class="split">
+        <h2>Why post-quantum</h2>
+        <div>
+          <p>
+            The sealed shares of the key sit on a public ledger for years. Anyone can copy them today
+            and wait for a quantum computer that breaks today's key exchange. They are therefore
+            sealed with ML-KEM-768 and X25519 together. In every run an attacker is given all X25519
+            keys, and still opens nothing.
+          </p>
+          <p>
+            Stellar's own
+            <a
+              href="https://stellar.org/blog/foundation-news/introducing-the-quantum-preparedness-plan"
+              >quantum plan</a
+            >
+            protects signatures. Handover uses that part, too, and adds the other half, secrecy.
+          </p>
+        </div>
+      </section>
+
+      <section class="split">
+        <h2>Who has to have this</h2>
+        <div>
+          <p>
+            India's central bank tells
+            <a href="https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13751"
+              >payment system operators</a
+            >
+            (paragraph 17c) to get the source code of every critical application that they buy, or to
+            put it in escrow. The same goes for hundreds of
+            <a href="https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13592"
+              >larger non-bank lenders</a
+            >
+            (paragraph 105). Every update has to go into their escrow, unless they protect themselves
+            in another way. In Malaysia, the source of critical systems must
+            <a href="https://www.bnm.gov.my/documents/20124/938039/pd-rmit-sep26.pdf"
+              >stay accessible</a
+            >
+            (paragraph 10.12c). Singapore's
+            <a
+              href="https://www.mas.gov.sg/-/media/mas/regulations-and-financial-stability/regulatory-and-supervisory-framework/risk-management/trm-guidelines-18-january-2021.pdf"
+              >guidelines</a
+            >
+            tell financial institutions to assess whether they need an escrow (paragraph 5.3.4).
+          </p>
+          <p>
+            An escrow only helps if the source in it can be built. In 2009 the escrow agent Iron
+            Mountain
+            <a
+              href="https://investors.ironmountain.com/news/news-details/2009/Results-of-CIO-Survey-Demonstrate-Importance-of-Technology-Escrow-Verification/default.aspx"
+              >reported</a
+            >
+            that 66% of deposits were incomplete, and that 92% needed more input from the
+            programmers. Handover builds every single release before the vendor is paid for it.
+          </p>
+        </div>
+      </section>
+
+      <section class="split">
+        <h2>Check a run yourself</h2>
+        <div>
+          <p id="origin"></p>
+          <h3>As the auditor</h3>
+          <p>
+            The customer's proof opens the statement about the build, and nothing else. Your browser
+            compares it with GitHub's signature and with the ledger.
+          </p>
+          <button type="button" id="check-proof">Check the proof</button>
+          <dl class="rules" id="proof" aria-live="polite"></dl>
+          <h3>As the customer</h3>
+          <p>
+            The vendor was gone, and two custodians put their shares on the ledger. Your browser
+            joins them with the customer's key, opens the source that GitHub had encrypted, and
+            builds it.
+          </p>
+          <button type="button" id="open-source">Open the source</button>
+          <dl class="rules" id="opened" aria-live="polite"></dl>
+          <pre class="code" id="source" hidden></pre>
+          <details>
+            <summary>All steps of this run, with their transactions</summary>
+            <div id="log" class="log"></div>
+          </details>
+        </div>
+      </section>
+
+      <section class="split">
+        <h2>Look up an agreement</h2>
+        <div>
+          <form id="lookup">
+            <label for="agreement">Agreement number</label>
+            <input id="agreement" type="number" min="1" step="1" inputmode="numeric" required />
+            <button type="submit">Show status</button>
+          </form>
+          <dl class="rules" id="status" aria-live="polite"></dl>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        A prototype on testnet. It is not audited, and nobody uses it yet. The
+        <a href="https://github.com/nexbridge-xyz/handover#readme">README</a> tells how to use it
+        with your own release, and what its limits are.
+      </p>
+      <p>NexBridge Inc., Tokyo. Built for Stellar Hacks: Full Orbit.</p>
+    </footer>
+  </body>
+</html>

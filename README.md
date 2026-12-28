@@ -3,7 +3,7 @@
 **Source-code escrow that proves the source builds.** If a software vendor disappears, its customer
 gets source code that is known to build the very program it runs. Until then nobody can read it.
 
-![The page after a handover: the vendor no longer answers, two of three custodians have handed over their shares, and the open vault shows the source.](docs/page.png)
+![The page at the end of its story: the vendor has closed, the safe is open, and the customer has the source code. Its program runs again.](docs/page.png)
 
 [Try it in the browser](https://nexbridge-xyz.github.io/handover/) ·
 [Film, 3 minutes](https://youtu.be/N44P19fSsAc) ·
@@ -36,7 +36,7 @@ and it has to act.
 
 ## What Handover does
 
-![The source code is drawn as a blueprint. The vendor has it. GitHub's machine, unplugged from the network, builds the program from it. A vault with two keyholes keeps it: you hold one key, and three custodians hold the pieces of the other. Under the street, a contract on Stellar holds the money, the clock and the rules.](docs/how-it-works.png)
+![The source code is drawn as a blueprint. The vendor has it. GitHub's machine, unplugged from the network, builds the program from it. A vault with two keyholes keeps it: you hold one key, and three custodians hold the pieces of the other. Under the street, a contract on Stellar holds the money, the clock and the rules.](web/public/how-it-works.png)
 
 - **Every release is built before it is locked away.** The vendor adds one job to its release
   pipeline. On GitHub's machine the job packs the source, builds the program from that pack alone
@@ -119,7 +119,7 @@ custodian who wants to be paid for a share that it made up.
 
 The customer of the recorded run was made up, so its key is
 [in this repository](docs/recorded-run), next to the encrypted source and the proof for the auditor.
-Two buttons on the page use them. The same on your computer:
+Two buttons on the [details page](https://nexbridge-xyz.github.io/handover/details.html) use them. The same on your computer:
 
 ```sh
 npm run handover -- audit docs/recorded-run/proof.json          # checks GitHub's signature, and the ledger

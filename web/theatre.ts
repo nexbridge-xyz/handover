@@ -28,9 +28,9 @@ function buildFrom(files: Record<string, string>): Uint8Array {
 }
 
 /** The example's source as this page packs it, which is just JSON. */
-export const packExample = (): Uint8Array => encode(JSON.stringify(FILES));
+const packExample = (): Uint8Array => encode(JSON.stringify(FILES));
 
-export function unpack(source: Uint8Array): Record<string, string> {
+function unpack(source: Uint8Array): Record<string, string> {
   return JSON.parse(new TextDecoder().decode(source));
 }
 

@@ -1,0 +1,50 @@
+/* What both pages share. */
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+
+:root {
+  --paper: #e8ecef;
+  --surface: #ffffff;
+  --ink: #16202b;
+  --on-ink: #ffffff;
+  --muted: #51606e;
+  --line: #bcc6ce;
+  --brass: #d79a16;
+  --alarm: #b3261e;
+  color-scheme: light;
+  font: 400 1.0625rem/1.55 "IBM Plex Sans", sans-serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink); }
+.bar, .panel, h1, section, footer { width: min(70rem, 100% - 2.5rem); margin-inline: auto; }
+h1 { margin-block: 0; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+h2 { font-size: 1.3rem; line-height: 1.25; margin: 0 0 0.5rem; }
+h3 { font-size: 1.0625rem; margin: 1.75rem 0 0.25rem; }
+p { margin: 0 0 1rem; max-width: 38rem; }
+b { font-weight: 600; }
+a { color: inherit; }
+
+.bar { display: flex; align-items: center; gap: 1.5rem; padding-block: 1rem; }
+.bar .name { margin: 0 auto 0 0; max-width: none; font-weight: 600; }
+.bar span { font-weight: 400; margin-left: 0.5rem; }
+
+button, input { font: inherit; border-radius: 3px; }
+button { cursor: pointer; font-weight: 600; padding: 0.75rem 1.1rem; border: 1px solid var(--ink); background: transparent; color: var(--ink); }
+.primary { background: var(--ink); color: var(--on-ink); }
+button:disabled { cursor: progress; opacity: 0.6; }
+:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+
+.log ol { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+.log li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.log .refusal { color: var(--alarm); font-weight: 600; }
+.log a { color: var(--muted); }
+
+footer { border-top: 1px solid var(--line); padding: 1.5rem 0 2rem; color: var(--muted); }
+footer p { margin-bottom: 0.25rem; }
+
+@media (max-width: 52rem) {
+  .bar { gap: 1.1rem; }
+  .bar span { display: none; }
+}

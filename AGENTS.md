@@ -47,7 +47,8 @@ push first. Then update the numbers in the README and in `docs/VERIFICATION.md`.
 | `src/cli/main.ts` | The command line |
 | `.github/workflows/deposit.yml` | The workflow that vendors call, as `example-release.yml` does |
 | `docs/RECIPES.md` | How to call it for programs in seven languages. `real-programs.yml` tries all of them with `test/real-program.ts`. |
-| `web/` | The page. It plays `docs/recorded-run`, lets visitors check it (`recorded.ts`), or runs the scenario. |
+| `web/` | Two pages. `index.html` tells the story as a moving picture, which can follow a real run of the scenario. `details.html` explains the technical part, and lets visitors check `docs/recorded-run` (`recorded.ts`). |
+| `web/story/` | The moving picture. `story.ts` says what moves and when, and `town.svg` is what it moves. |
 
 ## Rules
 
