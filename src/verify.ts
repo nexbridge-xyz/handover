@@ -11,7 +11,7 @@ import { Escrow } from "./escrow";
 import { Identity } from "./identity";
 import { TESTNET } from "./networks";
 import { buildFromPack, onThisComputer } from "./node/build";
-import { checkProof } from "./proof";
+import { checkProof, type Proof } from "./proof";
 
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url));
 const recorded = (name: string) => read(`docs/recorded-run/${name}`);
@@ -34,6 +34,22 @@ async function calledFunction(hash: string): Promise<string> {
   return String(functionName);
 }
 
+/** Compares a proof with the ledger and tells what GitHub signed. */
+async function describeBuild(proof: Proof): Promise<string> {
+  const { agreement, deposit, signatureChecked, statement } = await checkProof(escrow, proof);
+  const { commit, recipe, run } = statement;
+  const { repository, workflow } = agreement.terms.origin;
+  return [
+    signatureChecked
+      ? "GitHub's signature is genuine, checked now"
+      : "GitHub has replaced its key since. The custodians checked the signature before they confirmed",
+    `confirmed on the ledger by ${deposit.confirmed.length} custodians`,
+    `workflow ${workflow}`,
+    `repository ${repository}, commit ${commit}, \`${recipe.build}\` in ${recipe.image}`,
+    run,
+  ].join("\n    ");
+}
+
 const checks: Record<string, () => Promise<string>> = {
   async "The contract on testnet is the one in this repository"() {
     const deployed = await new rpc.Server(TESTNET.rpcUrl).getContractWasmByContractId(
@@ -50,17 +66,7 @@ const checks: Record<string, () => Promise<string>> = {
   },
   async "GitHub built the release of that run and signed for it"() {
     if (proof.agreement !== agreement) throw new Error("The proof is for another run");
-    const { agreement: agreed, deposit, signatureChecked, statement } = await checkProof(escrow, proof);
-    const { commit, recipe, run } = statement;
-    return [
-      signatureChecked
-        ? "GitHub's signature is genuine, checked now"
-        : "GitHub has replaced its key since. The custodians checked the signature before they confirmed",
-      `confirmed on the ledger by ${deposit.confirmed.length} custodians`,
-      `workflow ${agreed.terms.origin.workflow}`,
-      `commit ${commit}, \`${recipe.build}\` in ${recipe.image}`,
-      run,
-    ].join("\n    ");
+    return describeBuild(proof);
   },
   async "The customer can open its source, and it builds the very same program"() {
     const customer = new Customer(escrow, Identity.parse(String(await recorded("customer.identity"))));
@@ -69,6 +75,10 @@ const checks: Record<string, () => Promise<string>> = {
     const { artifact } = (await checkProof(escrow, proof)).statement;
     if (program !== artifact.sha256) throw new Error(`It builds a program with SHA-256 ${program}`);
     return `opened with the shares on the ledger, and built just now: SHA-256 ${program}`;
+  },
+  async "GitHub also built and signed a release of a private repository in another account"() {
+    const outside = JSON.parse(String(await read("docs/outside-run/proof.json")));
+    return `${await describeBuild(outside)} (private)`;
   },
 };
 

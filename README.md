@@ -229,8 +229,11 @@ uses Stellar's part for the parties' keys, and adds the other part: secrecy, wit
 
 ## Use it with your own release
 
-Everything runs on testnet. Each party keeps its Stellar key in `HANDOVER_SECRET`. The customer and
-the custodians also need an identity file with their post-quantum keys:
+Everything runs on testnet. We followed these steps ourselves on 28 December 2026, for
+[a private repository in another GitHub account](docs/VERIFICATION.md#from-another-repository).
+
+Each party keeps its Stellar key in `HANDOVER_SECRET`. The customer and the custodians also need an
+identity file with their post-quantum keys:
 
 ```sh
 npm run handover -- keygen                                  # writes handover.identity; back it up
@@ -239,7 +242,8 @@ npm run handover -- publish https://custodian.example.com   # a custodian, with 
 ```
 
 **The customer** fills in [the terms](docs/terms.example.json), and proposes them with money for two
-yearly fees:
+yearly fees. The terms name the vendor's repository by its number, which
+`gh api repos/<owner>/<name> --jq .id` tells the vendor.
 
 ```sh
 npm run handover -- open terms.json 20400000000
@@ -283,9 +287,11 @@ deposits, keeps the encrypted files, and hands over its share when the contract 
 npm run handover -- serve 12 --port 8080 --files /srv/handover
 ```
 
-A custodian without a service can `import` the job's artifact `handover-deposit-12`. At least one
-custodian should have a service, because the customer gets the encrypted files from there. The vendor
-can also ship them with each release, as the example does. They are of no use without the keys.
+A custodian without a service can `import` the job's artifact `handover-deposit-12`, and run `serve` on
+its own computer when a release has opened, to hand over its share. At least one custodian needs a
+service, because `check` and `prove` get GitHub's statement from there. The vendor can also ship the
+encrypted files with each release, as the example does, so that the customer has the source for
+`recover --archive`. They are of no use without the keys.
 
 **The customer** checks each file before it installs it, and has a daily job that tells what is due:
 
