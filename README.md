@@ -6,6 +6,7 @@ gets source code that is known to build the very program it runs. Until then nob
 ![The page after a handover: the vendor no longer answers, two of three custodians have handed over their shares, and the open vault shows the source.](docs/page.png)
 
 [Try it in the browser](https://nexbridge-xyz.github.io/handover/) ·
+[Film, 3 minutes](https://youtu.be/N44P19fSsAc) ·
 [Contract on testnet](https://stellar.expert/explorer/testnet/contract/CDEGWJ27YILBPKFMXCFOZBHA4W6WYQ53KYDUJG7MV42BBPB3R4X4CYCM) ·
 [Every claim and how to check it](docs/VERIFICATION.md)
 
